@@ -72,7 +72,7 @@
     return `
       <div class="section-head">
         <span class="eyebrow">${esc(t('library.eyebrow'))}</span>
-        <h2>${esc(t('library.title'))}</h2>
+        <h1 class="section-title">${esc(t('library.title'))}</h1>
         <p class="lede">${esc(t('library.lede'))}</p>
       </div>
 
@@ -116,7 +116,7 @@
     return `
       <div class="section-head">
         <span class="eyebrow">${esc(t('explore.eyebrow'))}</span>
-        <h2>${esc(t('explore.title'))}</h2>
+        <h1 class="section-title">${esc(t('explore.title'))}</h1>
         <p class="lede">${esc(t('explore.lede'))}</p>
       </div>
 
@@ -318,6 +318,41 @@
             </div>
           </div>
 
+          <!-- Preserved baseline guidance: For bilingual families -->
+          <div class="card-soft stack" style="gap:10px">
+            <span class="eyebrow">${lang === 'es' ? 'Para familias bilingües' : 'For bilingual families'}</span>
+            <h3>${lang === 'es' ? 'Comprender el concepto importa más que demostrar qué idioma usa primero el estudiante.' : 'Understanding the concept matters more than proving which language the child can use first.'}</h3>
+            <p style="margin:0">${lang === 'es' ? 'La IA puede ayudar a separar dos preguntas útiles:' : 'AI can help separate two distinct questions:'}</p>
+            <ol style="margin:0;padding-left:20px;display:grid;gap:6px">
+              <li>${lang === 'es' ? '¿El estudiante entiende el concepto de fondo?' : 'Does the child understand the underlying concept?'}</li>
+              <li>${lang === 'es' ? '¿Puede expresar esa comprensión en el idioma que exige la escuela?' : 'Can the child express that understanding in the language required by school?'}</li>
+            </ol>
+            <p class="hint" style="margin:0">${lang === 'es' ? 'Permite que la comprensión aparezca en cualquiera de los dos idiomas y luego practica el vocabulario académico escolar. Una sesión no puede diagnosticar una dificultad del lenguaje ni un trastorno educativo; lleva inquietudes persistentes a un profesional calificado.' : 'Let understanding surface in either language, then practice the academic vocabulary school expects. One session cannot diagnose a language-learning disability or educational disorder; bring persistent concerns to a qualified professional.'}</p>
+          </div>
+
+          <!-- Preserved baseline guidance: The Three-Check Habit -->
+          <div class="calc-panel">
+            <span class="eyebrow" style="color:var(--mint)">${lang === 'es' ? 'El hábito de las tres verificaciones' : 'The three-check habit'}</span>
+            <h3>${lang === 'es' ? 'La IA puede equivocarse con total seguridad.' : 'AI can be confidently wrong.'}</h3>
+            <div class="grid-3">
+              <div style="border-top:1px solid rgba(255,255,255,0.25);padding-top:12px">
+                <div class="eyebrow" style="color:var(--mint)">01</div>
+                <strong>${lang === 'es' ? '¿Dato importante?' : 'Important fact?'}</strong>
+                <div style="color:#c4d6cc;font-size:0.9rem">${lang === 'es' ? 'Pregunta de dónde salió y compruébalo en una fuente primaria.' : 'Ask where it came from and verify against a primary source.'}</div>
+              </div>
+              <div style="border-top:1px solid rgba(255,255,255,0.25);padding-top:12px">
+                <div class="eyebrow" style="color:var(--mint)">02</div>
+                <strong>${lang === 'es' ? '¿Cálculo importante?' : 'Important calculation?'}</strong>
+                <div style="color:#c4d6cc;font-size:0.9rem">${lang === 'es' ? 'Compruébalo a mano o con calculadora.' : 'Check it by hand or with a calculator.'}</div>
+              </div>
+              <div style="border-top:1px solid rgba(255,255,255,0.25);padding-top:12px">
+                <div class="eyebrow" style="color:var(--mint)">03</div>
+                <strong>${lang === 'es' ? '¿Trabajo importante?' : 'Important assignment?'}</strong>
+                <div style="color:#c4d6cc;font-size:0.9rem">${lang === 'es' ? 'Asegúrate de entender cada paso que entregas.' : 'Understand every step you are submitting.'}</div>
+              </div>
+            </div>
+          </div>
+
           <div class="stack">
             <h4>${esc(t('guidance.safetyIntegrityHeading'))}</h4>
             <div class="accordion">
@@ -337,6 +372,20 @@
           <div>
             <h3>${esc(t('guidance.modesTitle'))}</h3>
             <p class="lede" style="margin-top:6px">${esc(t('guidance.modesLede'))}</p>
+          </div>
+          <div class="grid-3">
+            <div class="card" style="background:#b84b31;color:#fff;border-color:#b84b31">
+              <strong style="font-family:var(--font-mono)">${lang === 'es' ? 'MUÉSTRAME' : 'SHOW ME'}</strong>
+              <p style="margin:6px 0 0;color:#fff">${lang === 'es' ? 'Ver un modelo correcto y por qué funciona cada paso.' : 'See a correct model and how every step works.'}</p>
+            </div>
+            <div class="card" style="background:#26564b;color:#fff;border-color:#26564b">
+              <strong style="font-family:var(--font-mono)">${lang === 'es' ? 'HAZLO CONMIGO' : 'DO IT WITH ME'}</strong>
+              <p style="margin:6px 0 0;color:#fff">${lang === 'es' ? 'Compartir el razonamiento, las pistas y las decisiones.' : 'Share the thinking, hints, and decisions together.'}</p>
+            </div>
+            <div class="card" style="background:var(--ink);color:#fff;border-color:var(--ink)">
+              <strong style="font-family:var(--font-mono)">${lang === 'es' ? 'DÉJAME INTENTAR' : 'LET ME TRY'}</strong>
+              <p style="margin:6px 0 0;color:#fff">${lang === 'es' ? 'Practicar de forma independiente con comentarios precisos.' : 'Practice independently with precise feedback.'}</p>
+            </div>
           </div>
           <div class="grid-3">
             ${CONTENT.LEARNING_MODES.map(m => {
@@ -376,7 +425,7 @@
     return `
       <div class="section-head">
         <span class="eyebrow">${esc(t('guidance.eyebrow'))}</span>
-        <h2>${esc(t('guidance.title'))}</h2>
+        <h1 class="section-title">${esc(t('guidance.title'))}</h1>
         <p class="lede">${esc(t('guidance.lede'))}</p>
       </div>
 

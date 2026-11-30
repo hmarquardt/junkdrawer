@@ -325,4 +325,73 @@ test('Explore Grandparent Mode provides complete 10-, 20-, and 30-minute activit
   assert.strictEqual(EXPLORE.filterActivities('grandparent', 30).length, 1);
 });
 
+// 8. Phase 5 Adversarial Persistence, Cross-Profile, Conflict & Prompt Coherence Regression Tests
+test('Backup migration rejects prototype pollution, drops missing-profile orphans, clears cross-profile refs & validates dates/enums', () => {
+  const protoPayload = '{"schemaVersion":"1.0.0","__proto__":{"polluted":true},"profiles":[]}';
+  assert.strictEqual(STORAGE.parseBackupJson(protoPayload).ok, false);
+
+  const adversarialBackup = {
+    schemaVersion: '1.0.0',
+    profiles: [
+      { id: 'p1', alias: 'Child A', grade: 'Grades 3–5' },
+      { id: 'p2', alias: 'Child B', grade: 'Grades 6–8' }
+    ],
+    objectives: [
+      { id: 'o1', profileId: 'p1', title: 'Fractions', state: 'occasional_hints' },
+      { id: 'o_orphan', profileId: '', title: 'No Profile', state: 'needs_instruction' },
+      { id: 'o_bad_state', profileId: 'p2', title: 'Algebra', state: 'hacked_mastery' }
+    ],
+    reviews: [
+      { id: 'r_cross', profileId: 'p2', objectiveId: 'o1', title: 'Cross-profile ref', dueDate: '2026-12-05' },
+      { id: 'r_baddate', profileId: 'p1', objectiveId: 'o1', title: 'Bad date', dueDate: '2026-02-31' }
+    ],
+    projects: [
+      { id: 'pr1', profileId: 'p1', title: 'Bridge', stageIndex: 99 }
+    ]
+  };
+  const migrated = STORAGE.migratePayload(adversarialBackup);
+  assert.strictEqual(migrated.ok, true);
+  assert.strictEqual(migrated.data.objectives.length, 2, 'Orphan objective without profileId must be dropped');
+  assert.strictEqual(migrated.data.objectives.find(o => o.id === 'o_bad_state').state, 'not_assessed');
+  assert.strictEqual(migrated.data.reviews.length, 1, 'Review with invalid calendar date must be dropped');
+  assert.strictEqual(migrated.data.reviews[0].objectiveId, '', 'Cross-profile objectiveId must be cleared');
+  assert.strictEqual(migrated.data.projects[0].stageIndex, 4, 'Project stageIndex must be clamped to [0, 4]');
+});
+
+test('Backup import preview detects ID conflicts (same ID, different content) and safe merge remaps them preserving child links', () => {
+  const existing = {
+    schemaVersion: '1.0.0',
+    profiles: [{ id: 'p1', alias: 'Maya-G5', grade: 'Grades 3–5' }],
+    objectives: [{ id: 'o1', profileId: 'p1', title: 'Fractions', state: 'occasional_hints' }],
+    receipts: [], verifications: [], reviews: [], projects: []
+  };
+  const incomingConflict = {
+    schemaVersion: '1.0.0',
+    profiles: [{ id: 'p1', alias: 'Different-Child-G8', grade: 'Grades 6–8' }],
+    objectives: [{ id: 'o1', profileId: 'p1', title: 'Linear Equations', state: 'needs_instruction' }],
+    receipts: [], verifications: [], reviews: [], projects: []
+  };
+  const preview = STORAGE.previewImport(existing, incomingConflict);
+  assert.strictEqual(preview.summary.profiles.conflicts, 1);
+  assert.strictEqual(preview.summary.profiles.duplicates, 0);
+
+  const merged = STORAGE.applyImport(existing, incomingConflict, 'merge');
+  assert.strictEqual(merged.profiles.length, 2, 'Conflicting profile must be remapped, not silently dropped or overwritten');
+  const remappedProfile = merged.profiles.find(p => p.alias === 'Different-Child-G8');
+  assert.ok(remappedProfile && remappedProfile.id !== 'p1');
+  const remappedObj = merged.objectives.find(o => o.title === 'Linear Equations');
+  assert.strictEqual(remappedObj.profileId, remappedProfile.id, 'Child objective must follow remapped profileId');
+});
+
+test('Prompt engine has zero contradictions in adult-operated K-2 and high-school Get-me-unstuck prompts', () => {
+  const k2 = ENGINE.generateTutorPrompt({ grade: 'K–2', age: '7', topic: 'Subtraction', tutorLanguage: 'English' });
+  assert.ok(k2.includes('ADULT-OPERATED SESSION'));
+  assert.ok(k2.includes('greeting the supervising adult'));
+  assert.ok(!k2.includes('Use any support language'));
+
+  const hs = ENGINE.generateTutorPrompt({ grade: 'Grades 9–12', age: '16', topic: 'Graded homework', assistance: 'Get me unstuck', tutorLanguage: 'English' });
+  assert.ok(hs.includes('parallel example'));
+  assert.ok(hs.includes('without completing graded work'));
+});
+
 console.log(`\nPassed ${passed} unit/integration tests.`);

@@ -100,7 +100,7 @@
     return `
       <div class="section-head">
         <span class="eyebrow">${esc(t('today.eyebrow'))}</span>
-        <h2>${esc(t('today.title'))}</h2>
+        <h1 class="section-title">${esc(t('today.title'))}</h1>
         <p class="lede">${esc(t('today.lede'))}</p>
       </div>
 
@@ -187,7 +187,13 @@
       ? `<div class="notice notice-danger" id="storageStatusBanner"><strong>${esc(t('passport.storageUnavailableTitle'))}</strong><p style="margin:6px 0 0">${esc(t('passport.storageUnavailableDesc'))}</p></div>`
       : st.optIn
         ? `<div class="notice notice-info" id="storageStatusBanner"><strong>${esc(t('passport.storageOnTitle'))}</strong><p style="margin:6px 0 0">${esc(t('passport.storageOnDesc'))}</p></div>`
-        : `<div class="notice" id="storageStatusBanner"><strong>${esc(t('passport.storageOffTitle'))}</strong><p style="margin:6px 0 0">${esc(t('passport.storageOffDesc'))}</p></div>`;
+        : `<div class="notice" id="storageStatusBanner"><strong>${esc(t('passport.storageOffTitle'))}</strong><p style="margin:6px 0 0">${esc(t('passport.storageOffDesc'))}</p>${st.hasSavedSnapshot ? `<p style="margin:6px 0 0;font-weight:700">${esc(t('passport.storagePausedNote'))}</p>` : ''}</div>`;
+    const storageErrorBanner = st.lastError
+      ? `<div class="notice notice-danger" id="storageErrorBanner" role="alert">${esc(st.lastError)}</div>`
+      : '';
+
+    const formatGrade = g => (lang === 'es' ? String(g || '').replace('Grades ', 'Grados ') : g);
+    const formatAssist = code => t('passport.assistanceLabels.' + code) || code;
 
     const importPreviewHtml = state.pendingImport ? `
       <div class="card stack" id="importPreviewBox" style="border:2px solid var(--forest)">
@@ -195,7 +201,9 @@
         <div class="tags">
           ${Object.keys(state.pendingImport.preview.summary).map(col => {
             const s = state.pendingImport.preview.summary[col];
-            return `<span class="badge">${esc(col)}: +${s.additions} (${s.duplicates} dup)</span>`;
+            const colLabel = t('passport.collections.' + col) || col;
+            const conflictTxt = s.conflicts ? `, ${s.conflicts} ${t('passport.importConflictLabel')}` : '';
+            return `<span class="badge">${esc(colLabel)}: +${s.additions} (${s.duplicates} ${esc(t('passport.importDupLabel'))}${esc(conflictTxt)})</span>`;
           }).join('')}
         </div>
         <div class="actions">
@@ -209,7 +217,7 @@
     return `
       <div class="section-head">
         <span class="eyebrow">${esc(t('passport.eyebrow'))}</span>
-        <h2>${esc(t('passport.title'))}</h2>
+        <h1 class="section-title">${esc(t('passport.title'))}</h1>
         <p class="lede">${esc(t('passport.lede'))}</p>
       </div>
 
@@ -232,6 +240,7 @@
         <div class="card stack">
           <h3>${esc(t('passport.storageHeading'))}</h3>
           ${storageBanner}
+          ${storageErrorBanner}
           <p class="hint" style="margin:0">${esc(t('passport.storageCaveat'))}</p>
           <div class="actions">
             ${st.available && !st.optIn ? `<button type="button" class="primary btn-sm" id="optInStorageBtn">${esc(t('passport.optInBtn'))}</button>` : ''}
@@ -261,7 +270,7 @@
                     <div class="record-head">
                       <div>
                         <strong>${esc(p.alias)}</strong>
-                        <div class="hint">${esc(p.grade)} · ${esc(p.tutorLanguage || 'English')}</div>
+                        <div class="hint">${esc(formatGrade(p.grade))} · ${esc((ENGINE.TUTOR_LANGUAGES.find(x => x.value === (p.tutorLanguage || 'English'))?.[lang]?.[0]) || p.tutorLanguage || 'English')}</div>
                       </div>
                       <div class="actions">
                         <button type="button" class="secondary btn-sm" data-select-profile="${esc(p.id)}" aria-pressed="${p.id === activeId}">${p.id === activeId ? (lang === 'es' ? 'Activo' : 'Active') : (lang === 'es' ? 'Seleccionar' : 'Select')}</button>
@@ -403,10 +412,10 @@
                     <div class="field">
                       <label for="manAssist">${lang === 'es' ? 'Nivel de ayuda' : 'Assistance level'}</label>
                       <select id="manAssist" name="assistanceLevel">
-                        <option value="none">none</option>
-                        <option value="occasional_hints" selected>occasional_hints</option>
-                        <option value="substantial">substantial</option>
-                        <option value="full_demo">full_demo</option>
+                        <option value="none">${esc(formatAssist('none'))}</option>
+                        <option value="occasional_hints" selected>${esc(formatAssist('occasional_hints'))}</option>
+                        <option value="substantial">${esc(formatAssist('substantial'))}</option>
+                        <option value="full_demo">${esc(formatAssist('full_demo'))}</option>
                       </select>
                     </div>
                     <div class="field full">
@@ -436,7 +445,7 @@
                       <div class="record-head">
                         <div>
                           <strong>${esc(r.learningObjective)}</strong>
-                          <div class="hint">${esc(r.sessionDate)} · ${esc(r.durationMinutes)} ${esc(t('common.minutes'))} · ${esc(r.assistanceLevel)}</div>
+                          <div class="hint">${esc(r.sessionDate)} · ${esc(r.durationMinutes)} ${esc(t('common.minutes'))} · ${esc(formatAssist(r.assistanceLevel))}</div>
                         </div>
                         ${statusBadge}
                       </div>

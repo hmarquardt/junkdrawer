@@ -1,7 +1,7 @@
 # AI Learning Playbook (Project Renaissance) — Release Notes, Privacy Review & Deployment Guide
 
-**Version:** `2026.11.30.1` (supersedes `2026.09.06.3`)  
-**Branch:** `feat/ai-learning-playbook-renaissance` (not merged or pushed to `main` pending explicit release authorization)  
+**Version:** `2026.11.30.2` (supersedes `2026.09.06.3`)  
+**Branch:** `feat/ai-learning-playbook-renaissance` (Phase 5 hardened release candidate)  
 **Public URL (preserved):** `https://hmarquardt.github.io/junkdrawer/ai-learning-playbook.html`
 
 ---
@@ -34,6 +34,12 @@
 
 ### Phase 4 — Learning Beyond School
 - **Explore & Discover:** Curated EN/ES guided activities across **Grandparent Mode** (complete 10-, 20-, and 30-minute shared conversation activities with zero tech assumptions), **Curiosity Lab**, **Critical Thinking Lab**, **Real-World Learning** (budgeting, garden/nature, everyday engineering, cooking), **Project-Based Learning** (5-stage multi-session projects tracked inside Learning Passport / Today view), **AI Literacy**, and **Summer & Enrichment**.
+
+### Phase 5 — Adversarial Release Hardening (`2026.11.30.2`)
+- Hardened backup migration (`storage.js`) to reject prototype-pollution payloads recursively, drop orphaned records with missing `profileId`, strip cross-profile `objectiveId` mismatches, validate review calendar dates & objective enums, clamp project stages, and surface/remap conflicting IDs on merge while preserving child links.
+- Added cross-tab synchronization (`BroadcastChannel` + `storage` event) and visible UI surfacing of storage write/quota errors (`#storageErrorBanner` + toast).
+- Clarified pausing-persistence semantics so users are explicitly informed when previously saved records remain in IndexedDB until erased, and explicitly documented same-origin shared-storage limits on GitHub Pages.
+- Fixed a live HTTP 404 link (`https://support.google.com/gemini/` → `https://support.google.com/gemini/answer/13594961`), clarified that parental supervision does not override provider minimum-age terms, removed subtle prompt contradictions (`Get me unstuck` parallel-example wording, adult-operated greeting, monolingual language note), replaced raw enum strings with localized human labels, added `<h1>` landmarks on all 7 views, localized the synthetic demo dataset, and restored baseline bilingual-family, three-check-habit, worked-answer FAQ, Learning Modes continuum, and Study Mode glossary content.
 
 ---
 

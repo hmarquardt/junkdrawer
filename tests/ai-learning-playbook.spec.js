@@ -366,3 +366,63 @@ test('Responsive layouts have zero horizontal overflow across 360, 375, 768, 102
 
   expect(errors).toEqual([]);
 });
+
+test('Phase 5 adversarial: pausing persistence clarifies retained data, quota errors surface visibly, reset preserves unrelated Junkdrawer storage, multi-tab sync works & every view has an h1', async ({ context }) => {
+  const pageA = await context.newPage();
+  const { errors: errA } = await openPlaybook(pageA);
+
+  // Seed unrelated Junkdrawer localStorage key to prove reset NEVER touches unrelated apps
+  await pageA.evaluate(() => {
+    localStorage.setItem('junkDrawer:unrelatedTestKey', 'preserve-me');
+  });
+
+  // Verify every main view renders exactly 1 visible h1
+  for (const sec of ['start', 'today', 'passport', 'toolkit', 'explore', 'library', 'guidance']) {
+    await pageA.evaluate(s => window.__AI_PLAYBOOK_TEST__.go(s), sec);
+    await expect(pageA.locator('main h1')).toHaveCount(1);
+  }
+
+  // Opt in, add a profile, verify human-readable assistance labels (no raw snake_case)
+  await pageA.evaluate(() => window.__AI_PLAYBOOK_TEST__.go('passport'));
+  await pageA.locator('#optInStorageBtn').click();
+  await expect(pageA.locator('#storageStatusBanner')).toContainText('Local saving is ON');
+  await pageA.locator('#profAlias').fill('TabSync-G5');
+  await pageA.locator('#addProfileForm button[type="submit"]').click();
+  await expect(pageA.locator('#panel-passport')).toContainText('TabSync-G5');
+  await expect(pageA.locator('#panel-passport')).not.toContainText('occasional_hints');
+
+  // Open a second tab in the same browser context -> loads saved data & syncs live updates
+  const pageB = await context.newPage();
+  const { errors: errB } = await openPlaybook(pageB, '#passport');
+  await expect(pageB.locator('#panel-passport')).toContainText('TabSync-G5');
+
+  // Add second profile in Tab A -> Tab B syncs automatically via BroadcastChannel/storage
+  await pageA.locator('#profAlias').fill('SecondLearner-G8');
+  await pageA.locator('#addProfileForm button[type="submit"]').click();
+  await expect(pageB.locator('#panel-passport')).toContainText('SecondLearner-G8');
+
+  // Simulate IndexedDB QuotaExceededError -> error MUST surface visibly in UI!
+  await pageA.evaluate(async () => {
+    const origSave = window.__AI_PLAYBOOK_TEST__.modules.STORAGE.saveAllToIdb;
+    window.__AI_PLAYBOOK_TEST__.modules.STORAGE.saveAllToIdb = () => Promise.reject(new DOMException('QuotaExceededError: disk full', 'QuotaExceededError'));
+    const res = await window.__AI_PLAYBOOK_TEST__.store.persistIfOptedIn();
+    window.__AI_PLAYBOOK_TEST__.modules.STORAGE.saveAllToIdb = origSave;
+    window.__AI_PLAYBOOK_TEST__.renderAll();
+    if (res.ok) throw new Error('Expected quota failure');
+  });
+  await expect(pageA.locator('#storageErrorBanner')).toContainText('QuotaExceededError');
+
+  // Pause persistence -> banner MUST explicitly clarify previously saved records remain until erased
+  await pageA.locator('#optOutStorageBtn').click();
+  await expect(pageA.locator('#storageStatusBanner')).toContainText('Previously saved records still remain');
+
+  // Complete reset erases playbook data ONLY and preserves unrelated Junkdrawer localStorage key!
+  await pageA.locator('#resetAllDataBtn').click();
+  await expect(pageA.locator('#storageStatusBanner')).toContainText('Local saving is OFF');
+  const unrelatedVal = await pageA.evaluate(() => localStorage.getItem('junkDrawer:unrelatedTestKey'));
+  expect(unrelatedVal).toBe('preserve-me');
+
+  await pageA.evaluate(() => localStorage.removeItem('junkDrawer:unrelatedTestKey'));
+  expect(errA).toEqual([]);
+  expect(errB).toEqual([]);
+});

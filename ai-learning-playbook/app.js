@@ -171,10 +171,18 @@
     }
   }
 
+  async function persistAndNotify() {
+    const res = await store.persistIfOptedIn();
+    if (!res.ok) {
+      DOM.showToast(res.error || t('passport.storageUnavailableTitle'), true);
+    }
+    return res;
+  }
+
   function setInterfaceLanguage(lang, opts) {
     const options = opts || {};
     state.interfaceLanguage = lang === 'es' ? 'es' : 'en';
-    store.persistIfOptedIn();
+    persistAndNotify();
     renderAll();
     if (options.update !== false) updateUrlSafe();
   }
@@ -354,7 +362,7 @@
             notes: act[state.interfaceLanguage].subtitle,
             updatedAt: SCHEDULER.toIsoDate(new Date())
           });
-          await store.persistIfOptedIn();
+          await persistAndNotify();
           DOM.showToast(state.interfaceLanguage === 'es' ? 'Proyecto añadido a Actividades de hoy.' : 'Project added to Today\'s Activities.');
           navigate('today');
         }
@@ -368,7 +376,7 @@
         if (pr) {
           pr.stageIndex = Math.min(4, (pr.stageIndex || 0) + 1);
           pr.updatedAt = SCHEDULER.toIsoDate(new Date());
-          await store.persistIfOptedIn();
+          await persistAndNotify();
           renderActivePanel();
         }
         return;
@@ -415,12 +423,12 @@
         return;
       }
       if (e.target.closest('[data-load-demo]')) {
-        const demo = DEMO.createDemoDataset();
+        const demo = DEMO.createDemoDataset(state.interfaceLanguage);
         state.passport = STORAGE.applyImport(state.passport, demo, 'merge');
         store.ensureActiveProfile();
-        await store.persistIfOptedIn();
+        const saveRes = await persistAndNotify();
         renderActivePanel();
-        DOM.showToast(state.interfaceLanguage === 'es' ? 'Datos sintéticos cargados (solo alias).' : 'Synthetic demo data loaded (aliases only).');
+        if (saveRes.ok) DOM.showToast(state.interfaceLanguage === 'es' ? 'Datos sintéticos cargados (solo alias).' : 'Synthetic demo data loaded (aliases only).');
         return;
       }
       if (e.target.id === 'exportPassportBtn') {
@@ -433,7 +441,7 @@
         state.passport = STORAGE.applyImport(state.passport, state.pendingImport.data, 'merge');
         state.pendingImport = null;
         store.ensureActiveProfile();
-        await store.persistIfOptedIn();
+        await persistAndNotify();
         renderActivePanel();
         DOM.showToast(state.interfaceLanguage === 'es' ? 'Respaldo combinado sin duplicados.' : 'Backup merged safely (duplicates skipped).');
         return;
@@ -442,7 +450,7 @@
         state.passport = STORAGE.applyImport(state.passport, state.pendingImport.data, 'replace');
         state.pendingImport = null;
         store.ensureActiveProfile();
-        await store.persistIfOptedIn();
+        await persistAndNotify();
         renderActivePanel();
         DOM.showToast(state.interfaceLanguage === 'es' ? 'Datos reemplazados con el respaldo.' : 'Existing data replaced with backup.');
         return;
@@ -472,7 +480,7 @@
         state.passport = STORAGE.deleteProfileCascade(state.passport, pid);
         if (state.builder.selectedProfileId === pid) state.builder.selectedProfileId = '';
         store.ensureActiveProfile();
-        await store.persistIfOptedIn();
+        await persistAndNotify();
         renderActivePanel();
         DOM.showToast(state.interfaceLanguage === 'es' ? 'Perfil y registros asociados eliminados.' : 'Profile and all linked records deleted.');
         return;
@@ -484,7 +492,7 @@
         const oid = delObj.dataset.deleteObj;
         state.passport.objectives = state.passport.objectives.filter(o => o.id !== oid);
         state.passport.reviews = state.passport.reviews.filter(r => r.objectiveId !== oid);
-        await store.persistIfOptedIn();
+        await persistAndNotify();
         renderActivePanel();
         return;
       }
@@ -503,7 +511,7 @@
             stepIndex: 0
           });
           state.passport.reviews.push(rev);
-          await store.persistIfOptedIn();
+          await persistAndNotify();
           renderActivePanel();
           DOM.showToast(`${state.interfaceLanguage === 'es' ? 'Repaso programado:' : 'Review scheduled:'} ${rev.dueDate}`);
         }
@@ -527,13 +535,13 @@
         if (action === 'confirm') {
           rec.verificationStatus = 'parent_confirmed';
           editingReceiptId = null;
-          await store.persistIfOptedIn();
+          await persistAndNotify();
           renderActivePanel();
           DOM.showToast(t('passport.receiptStatusConfirmed'));
         } else if (action === 'reject') {
           rec.verificationStatus = 'rejected';
           editingReceiptId = null;
-          await store.persistIfOptedIn();
+          await persistAndNotify();
           renderActivePanel();
           DOM.showToast(t('passport.receiptStatusRejected'));
         } else if (action === 'correct') {
@@ -553,7 +561,7 @@
         const inp = document.getElementById('reviewIntervalsInput');
         if (inp) {
           state.reviewIntervals = SCHEDULER.parseIntervals(inp.value);
-          await store.persistIfOptedIn();
+          await persistAndNotify();
           renderActivePanel();
           DOM.showToast(`${state.interfaceLanguage === 'es' ? 'Intervalos guardados:' : 'Intervals saved:'} ${state.reviewIntervals.join(', ')}d`);
         }
@@ -595,7 +603,7 @@
           rev.intervalDays = next.intervalDays;
           rev.dueDate = next.dueDate;
           rev.status = 'upcoming';
-          await store.persistIfOptedIn();
+          await persistAndNotify();
           renderActivePanel();
           DOM.showToast(`${state.interfaceLanguage === 'es' ? 'Próximo repaso:' : 'Next review:'} ${rev.dueDate}`);
         }
@@ -608,7 +616,7 @@
           const todayIso = SCHEDULER.toIsoDate(new Date());
           const nextDate = SCHEDULER.addDays(todayIso, 2);
           state.passport.reviews[idx] = SCHEDULER.rescheduleReview(state.passport.reviews[idx], nextDate);
-          await store.persistIfOptedIn();
+          await persistAndNotify();
           renderActivePanel();
         }
         return;
@@ -618,7 +626,7 @@
         const rev = state.passport.reviews.find(r => r.id === archRev.dataset.reviewArchive);
         if (rev) {
           rev.status = 'archived';
-          await store.persistIfOptedIn();
+          await persistAndNotify();
           renderActivePanel();
         }
         return;
@@ -795,7 +803,7 @@
         if (obj) {
           obj.state = target.value;
           obj.updatedAt = SCHEDULER.toIsoDate(new Date());
-          await store.persistIfOptedIn();
+          await persistAndNotify();
           renderActivePanel();
         }
         return;
@@ -848,9 +856,9 @@
         };
         state.passport.profiles.push(profile);
         state.activeProfileId = profile.id;
-        await store.persistIfOptedIn();
+        const saveRes = await persistAndNotify();
         renderActivePanel();
-        DOM.showToast(state.interfaceLanguage === 'es' ? `Perfil creado: ${alias}` : `Profile created: ${alias}`);
+        if (saveRes.ok) DOM.showToast(state.interfaceLanguage === 'es' ? `Perfil creado: ${alias}` : `Profile created: ${alias}`);
         return;
       }
 
@@ -871,7 +879,7 @@
           updatedAt: SCHEDULER.toIsoDate(new Date())
         };
         state.passport.objectives.push(obj);
-        await store.persistIfOptedIn();
+        await persistAndNotify();
         renderActivePanel();
         return;
       }
@@ -897,7 +905,7 @@
         });
         state.passport.receipts.push(saved);
         // NOTE: Intentionally NEVER auto-promotes objective mastery! Always stays ai_reported_unverified.
-        await store.persistIfOptedIn();
+        await persistAndNotify();
         renderActivePanel();
         DOM.showToast(
           res.warnings.length
@@ -938,7 +946,7 @@
           verificationStatus: 'parent_confirmed'
         });
         state.passport.receipts.push(saved);
-        await store.persistIfOptedIn();
+        await persistAndNotify();
         renderActivePanel();
         return;
       }
@@ -952,7 +960,7 @@
           rec.parentNotes = String(fd.get('parentNotes') || '').trim();
           rec.verificationStatus = 'parent_corrected';
           editingReceiptId = null;
-          await store.persistIfOptedIn();
+          await persistAndNotify();
           renderActivePanel();
           DOM.showToast(t('passport.receiptStatusCorrected'));
         }
@@ -1031,7 +1039,7 @@
           }
         }
 
-        await store.persistIfOptedIn();
+        await persistAndNotify();
         renderActivePanel();
         DOM.showToast(state.interfaceLanguage === 'es' ? 'Verificación independiente registrada.' : 'Independent verification recorded.');
       }
@@ -1057,6 +1065,9 @@
     }
 
     wireEvents();
+    store.subscribe((_, reason) => {
+      if (reason === 'sync') renderActivePanel();
+    });
     renderAll();
 
     // Expose deterministic test hooks (per Junkdrawer testing convention)

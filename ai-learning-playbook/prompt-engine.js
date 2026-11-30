@@ -91,10 +91,10 @@
     },
     {
       value: 'Get me unstuck',
-      enTitle: 'Get me unstuck', enDesc: 'Show a clear solution when needed, then verify with a fresh problem.',
-      esTitle: 'Ayúdame a avanzar', esDesc: 'Muestra una solución clara cuando haga falta y verifica con un problema nuevo.',
-      enPrompt: 'If the learner is genuinely stuck, show a clear worked solution without moralizing, explain why it works, then immediately give a fresh comparable problem to verify independent understanding.',
-      esPrompt: 'Si el estudiante está realmente atascado, muestra una solución clara sin moralizar, explica por qué funciona y da de inmediato un problema nuevo comparable para comprobar la comprensión independiente.'
+      enTitle: 'Get me unstuck', enDesc: 'Show a clear worked parallel example when needed, then verify with a fresh problem.',
+      esTitle: 'Ayúdame a avanzar', esDesc: 'Muestra un ejemplo paralelo claro cuando haga falta y verifica con un problema nuevo.',
+      enPrompt: 'If the learner is genuinely stuck, show a clear worked solution to a parallel example (or walk through the single stuck step without completing graded work on the student’s behalf), explain why it works, then immediately give a fresh comparable problem to verify independent understanding.',
+      esPrompt: 'Si el estudiante está realmente atascado, muestra una solución clara de un ejemplo paralelo (o explica el paso exacto donde se atascó sin completar entregas calificadas por el estudiante), explica por qué funciona y da de inmediato un problema nuevo comparable para comprobar la comprensión independiente.'
     }
   ];
 
@@ -290,6 +290,20 @@
       }
     }
 
+    const isBilingualOrAdapt = opts.tutorLanguage === 'Bilingual support' || opts.tutorLanguage === 'Let AI adapt';
+    const langFollowEs = isBilingualOrAdapt
+      ? '\nEvalúa la comprensión conceptual independientemente de la fluidez lingüística. Usa el idioma de apoyo para aclarar conceptos, no para reemplazar el aprendizaje.'
+      : '\nEvalúa la comprensión conceptual independientemente del estilo o pulido al expresarse.';
+    const langFollowEn = isBilingualOrAdapt
+      ? '\nAssess conceptual understanding independently of language fluency. Use any support language to clarify concepts, not replace learning.'
+      : '\nAssess conceptual understanding independently of wording polish.';
+    const openerEs = supervision === 'adult'
+      ? 'Empieza saludando brevemente al adulto y proponiendo una pregunta diagnóstica oral o práctica rápida que pueda hacer con el niño.'
+      : 'Empieza con un saludo breve y una pregunta diagnóstica concreta.';
+    const openerEn = supervision === 'adult'
+      ? 'Begin by briefly greeting the supervising adult and suggesting one quick spoken or hands-on diagnostic question they can try with the child.'
+      : 'Begin with a brief greeting and one focused diagnostic question.';
+
     if (outLang === 'es') {
       const gradeEs = GRADES_ES[opts.grade] || opts.grade;
       const modesEs = selectedModes.map(m => {
@@ -306,8 +320,7 @@ Confianza actual: ${confObj.es}.${difficulty ? ` Lo que parece difícil: ${diffi
 Sesión: ${durObj.es}, intensidad ${intObj.es.toLowerCase()}.${contextNotes}
 
 IDIOMA DE ENSEÑANZA
-${langBlock}
-Evalúa la comprensión conceptual independientemente de la fluidez lingüística. Usa el idioma de apoyo para aclarar conceptos, no para reemplazar el aprendizaje.
+${langBlock}${langFollowEs}
 
 SEGURIDAD, SUPERVISIÓN E INTEGRIDAD
 ${safetyBlock}
@@ -323,7 +336,7 @@ Ofrece comentarios específicos y accionables. Reconoce la estrategia, la verifi
 
 Respeta el límite de ${durObj.es}. Cerca del final, haz un resumen breve y propone 1 o 2 preguntas de recuperación SIN pistas para observar independencia real. Termina con un informe muy breve y separado para el adulto: fortalezas observadas, puntos donde aún necesitó ayuda y un siguiente paso sugerido.${materials ? `\n\nMATERIAL DE LA FAMILIA (sin datos personales)\nÚsalo como fuente y respeta sus condiciones:\n---\n${materials}\n---` : ''}${receiptBlock}
 
-Empieza con un saludo breve y una pregunta diagnóstica concreta.`;
+${openerEs}`;
     }
 
     const modesEn = selectedModes.map(m => m.replace(/^★\s*/, '')).join(', ');
@@ -337,8 +350,7 @@ Current confidence: ${confObj.en}.${difficulty ? ` What seems difficult: ${diffi
 Session: ${durObj.en}, ${intObj.en.toLowerCase()} intensity.${contextNotes}
 
 LANGUAGE OF INSTRUCTION
-${langBlock}
-Assess conceptual understanding independently of language fluency. Use any support language to clarify concepts, not replace learning.
+${langBlock}${langFollowEn}
 
 SAFETY, SUPERVISION & INTEGRITY
 ${safetyBlock}
@@ -354,7 +366,7 @@ Give specific, actionable feedback. Praise useful strategy, checking, persistenc
 
 Keep the session within ${durObj.en}. Near the end, recap the key idea and give 1–2 short retrieval items with ZERO hints to check real independence. Finish with a clearly separated, very short parent debrief: apparent strengths, where help was still needed, and one concrete next step.${materials ? `\n\nMATERIAL FROM THE FAMILY (anonymized)\nUse the following as source material and honor its constraints:\n---\n${materials}\n---` : ''}${receiptBlock}
 
-Begin with a brief greeting and one focused diagnostic question.`;
+${openerEn}`;
   }
 
   return {

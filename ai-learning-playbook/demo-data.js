@@ -18,7 +18,8 @@
     return `${y}-${m}-${day}`;
   }
 
-  function createDemoDataset() {
+  function createDemoDataset(lang) {
+    const es = lang === 'es';
     const today = isoOffset(0);
     const yesterday = isoOffset(-1);
     const threeDaysAgo = isoOffset(-3);
@@ -30,24 +31,32 @@
       profiles: [
         {
           id: 'demo_prof_maya',
-          alias: 'Maya-G5 (Demo)',
+          alias: es ? 'Maya-5G (Ejemplo)' : 'Maya-G5 (Demo)',
           grade: 'Grades 3–5',
           tutorLanguage: 'Bilingual support',
-          primaryLanguage: 'English',
-          interests: ['cooking', 'soccer', 'outer space'],
-          instructionalNotes: 'Benefits from concrete kitchen/sports examples first and explaining ideas back aloud.',
-          misconceptions: ['Sometimes adds denominators straight across when adding fractions'],
+          primaryLanguage: es ? 'Spanish' : 'English',
+          interests: es ? ['cocina', 'fútbol', 'espacio'] : ['cooking', 'soccer', 'outer space'],
+          instructionalNotes: es
+            ? 'Le ayudan ejemplos concretos de cocina o deportes primero y explicar las ideas en voz alta.'
+            : 'Benefits from concrete kitchen/sports examples first and explaining ideas back aloud.',
+          misconceptions: [es
+            ? 'A veces suma los denominadores directamente al sumar fracciones'
+            : 'Sometimes adds denominators straight across when adding fractions'],
           createdAt: threeDaysAgo
         },
         {
           id: 'demo_prof_mateo',
-          alias: 'Mateo-G9 (Demo)',
+          alias: es ? 'Mateo-9G (Ejemplo)' : 'Mateo-G9 (Demo)',
           grade: 'Grades 9–12',
-          tutorLanguage: 'English',
-          primaryLanguage: 'English',
-          interests: ['music production', 'architecture', 'skateboarding'],
-          instructionalNotes: 'Prefers trying a problem first with minimal hints, then checking reasoning.',
-          misconceptions: ['Mixes up slope-intercept sign changes when rearranging linear equations'],
+          tutorLanguage: es ? 'Spanish' : 'English',
+          primaryLanguage: es ? 'Spanish' : 'English',
+          interests: es ? ['producción musical', 'arquitectura', 'patineta'] : ['music production', 'architecture', 'skateboarding'],
+          instructionalNotes: es
+            ? 'Prefiere intentar el problema primero con pocas pistas y luego revisar su razonamiento.'
+            : 'Prefers trying a problem first with minimal hints, then checking reasoning.',
+          misconceptions: [es
+            ? 'Confunde los signos al despejar ecuaciones lineales en forma pendiente-intersección'
+            : 'Mixes up slope-intercept sign changes when rearranging linear equations'],
           createdAt: threeDaysAgo
         }
       ],
@@ -55,28 +64,34 @@
         {
           id: 'demo_obj_fractions',
           profileId: 'demo_prof_maya',
-          subject: 'Math',
-          title: 'Add fractions with unlike denominators',
+          subject: es ? 'Matemáticas' : 'Math',
+          title: es ? 'Sumar fracciones con distinto denominador' : 'Add fractions with unlike denominators',
           state: 'occasional_hints',
-          notes: 'Solved 2/3 + 1/4 with one hint about equivalent fractions; needs unassisted check.',
+          notes: es
+            ? 'Resolvió 2/3 + 1/4 con una pista sobre fracciones equivalentes; falta verificación sin ayuda.'
+            : 'Solved 2/3 + 1/4 with one hint about equivalent fractions; needs unassisted check.',
           updatedAt: yesterday
         },
         {
           id: 'demo_obj_ecosystems',
           profileId: 'demo_prof_maya',
-          subject: 'Science',
-          title: 'Explain food webs and energy flow in own words',
+          subject: es ? 'Ciencias' : 'Science',
+          title: es ? 'Explicar redes tróficas y flujo de energía con sus palabras' : 'Explain food webs and energy flow in own words',
           state: 'independently_demonstrated',
-          notes: 'Explained producer/consumer/decomposer roles clearly at dinner without notes.',
+          notes: es
+            ? 'Explicó claramente productores, consumidores y descomponedores durante la cena sin apuntes.'
+            : 'Explained producer/consumer/decomposer roles clearly at dinner without notes.',
           updatedAt: threeDaysAgo
         },
         {
           id: 'demo_obj_linear',
           profileId: 'demo_prof_mateo',
-          subject: 'Math',
-          title: 'Convert standard linear equations to slope-intercept form',
+          subject: es ? 'Matemáticas' : 'Math',
+          title: es ? 'Convertir ecuaciones lineales a forma pendiente-intersección' : 'Convert standard linear equations to slope-intercept form',
           state: 'review_due',
-          notes: 'Demonstrated independently 3 days ago; scheduled for delayed retrieval check.',
+          notes: es
+            ? 'Lo demostró con independencia hace 3 días; listo para recuerdo diferido.'
+            : 'Demonstrated independently 3 days ago; scheduled for delayed retrieval check.',
           updatedAt: threeDaysAgo
         }
       ],
@@ -87,17 +102,21 @@
           objectiveId: 'demo_obj_fractions',
           schemaVersion: '1.0.0',
           sessionDate: yesterday,
-          learningObjective: 'Add fractions with unlike denominators',
+          learningObjective: es ? 'Sumar fracciones con distinto denominador' : 'Add fractions with unlike denominators',
           durationMinutes: 15,
-          conceptsCovered: ['Equivalent fractions', 'Common denominators'],
-          observedDifficulties: ['Choosing a common denominator for 3 and 4'],
-          misconceptions: ['Initially wrote 1/3 + 1/4 = 2/7'],
+          conceptsCovered: es ? ['Fracciones equivalentes', 'Denominador común'] : ['Equivalent fractions', 'Common denominators'],
+          observedDifficulties: [es ? 'Elegir un denominador común para 3 y 4' : 'Choosing a common denominator for 3 and 4'],
+          misconceptions: [es ? 'Inicialmente escribió 1/3 + 1/4 = 2/7' : 'Initially wrote 1/3 + 1/4 = 2/7'],
           assistanceLevel: 'occasional_hints',
           independentAttempts: [
-            { prompt: 'Compute 1/2 + 1/3 without hints', outcome: 'partial_hints' }
+            { prompt: es ? 'Calcular 1/2 + 1/3 sin pistas' : 'Compute 1/2 + 1/3 without hints', outcome: 'partial_hints' }
           ],
-          aiUncertainty: 'Only one independent item was tried; verify on paper tomorrow.',
-          suggestedNextActivity: 'Solve two fresh fraction sums on paper away from the screen.',
+          aiUncertainty: es
+            ? 'Solo intentó un ejercicio independiente; verificar en papel mañana.'
+            : 'Only one independent item was tried; verify on paper tomorrow.',
+          suggestedNextActivity: es
+            ? 'Resolver dos sumas de fracciones nuevas en papel lejos de la pantalla.'
+            : 'Solve two fresh fraction sums on paper away from the screen.',
           recommendedReviewDays: [1, 3, 7],
           source: 'ai_json_import',
           verificationStatus: 'ai_reported_unverified',
@@ -112,7 +131,9 @@
           date: threeDaysAgo,
           method: 'own_words',
           outcome: 'independent',
-          notes: 'Described a backyard food web aloud during a walk with zero prompts.'
+          notes: es
+            ? 'Describió una red trófica del patio en voz alta durante una caminata sin pistas.'
+            : 'Described a backyard food web aloud during a walk with zero prompts.'
         }
       ],
       reviews: [
@@ -120,7 +141,7 @@
           id: 'demo_rev_1',
           profileId: 'demo_prof_maya',
           objectiveId: 'demo_obj_fractions',
-          title: 'Add fractions with unlike denominators',
+          title: es ? 'Sumar fracciones con distinto denominador' : 'Add fractions with unlike denominators',
           createdAt: yesterday,
           dueDate: today,
           stepIndex: 0,
@@ -132,7 +153,7 @@
           id: 'demo_rev_2',
           profileId: 'demo_prof_maya',
           objectiveId: 'demo_obj_ecosystems',
-          title: 'Explain food webs and energy flow in own words',
+          title: es ? 'Explicar redes tróficas y flujo de energía con sus palabras' : 'Explain food webs and energy flow in own words',
           createdAt: threeDaysAgo,
           dueDate: inThreeDays,
           stepIndex: 1,
@@ -144,7 +165,7 @@
           id: 'demo_rev_3',
           profileId: 'demo_prof_mateo',
           objectiveId: 'demo_obj_linear',
-          title: 'Convert standard linear equations to slope-intercept form',
+          title: es ? 'Convertir ecuaciones lineales a forma pendiente-intersección' : 'Convert standard linear equations to slope-intercept form',
           createdAt: threeDaysAgo,
           dueDate: yesterday,
           stepIndex: 1,
@@ -157,9 +178,11 @@
         {
           id: 'demo_proj_1',
           profileId: 'demo_prof_maya',
-          title: 'Kitchen Fractions Mini-Cookbook',
+          title: es ? 'Minirecetario de fracciones en la cocina' : 'Kitchen Fractions Mini-Cookbook',
           stageIndex: 1,
-          notes: 'Halved pancake recipe; next step is verifying 2 recipe cards with a grandparent.',
+          notes: es
+            ? 'Redujo a la mitad la receta de panqueques; siguiente paso: probar 2 tarjetas con un abuelo.'
+            : 'Halved pancake recipe; next step is verifying 2 recipe cards with a grandparent.',
           updatedAt: yesterday
         }
       ]

@@ -52,7 +52,7 @@
       id: 'gemini',
       name: 'Gemini (Google)',
       url: 'https://gemini.google.com/',
-      policyUrl: 'https://support.google.com/gemini/',
+      policyUrl: 'https://support.google.com/gemini/answer/13594961',
       controlsUrl: 'https://families.google/familylink/',
       en: {
         minAge: '13+ for personal Google accounts (higher in some countries, e.g., 14–16 in parts of Europe)',
@@ -298,12 +298,12 @@
     {
       band: 'K–5',
       en: {
-        title: 'Adult drives the session',
-        body: 'The parent or grandparent operates the AI, decides what gets typed, filters responses, and turns outputs into spoken or hands-on conversation. Most general AI accounts are not for independent use under 13; never create an account for a child in violation of provider terms.'
+        title: 'Adult drives on an eligible adult account',
+        body: 'The parent or grandparent operates their own eligible account, decides what gets typed, filters responses, and turns outputs into spoken or hands-on conversation. Parental supervision does NOT override a provider’s minimum-age terms — never create a personal child account where a provider prohibits it.'
       },
       es: {
-        title: 'El adulto conduce la sesión',
-        body: 'El padre, madre o abuelo maneja la IA, decide qué escribir, filtra respuestas y convierte las ideas en conversación o actividad práctica. La mayoría de cuentas no son para uso independiente de menores de 13 años; nunca crees cuentas infringiendo las normas del proveedor.'
+        title: 'El adulto conduce desde su propia cuenta elegible',
+        body: 'El padre, madre o abuelo maneja su propia cuenta elegible, decide qué escribir, filtra respuestas y convierte las ideas en conversación o actividad práctica. La supervisión parental NO sustituye ni anula la edad mínima del proveedor — nunca crees una cuenta infantil donde el servicio lo prohíba.'
       }
     },
     {
@@ -359,6 +359,16 @@
       es: {
         q: '¿Cómo manejamos los errores y alucinaciones seguras de la IA?',
         a: 'Practica el Hábito de las Tres Verificaciones: (1) ¿Dato importante? Pide la fuente y compruébalo en una referencia primaria. (2) ¿Cálculo importante? Verifícalo a mano o con calculadora. (3) ¿Trabajo importante? Asegúrate de que el estudiante pueda explicar cada paso sin mirar el chat.'
+      }
+    },
+    {
+      en: {
+        q: 'Is getting a worked answer cheating?',
+        a: 'Not inherently. A worked example can be excellent teaching when it models reasoning and fades toward independent practice. What matters is whether school policy permits the tool, whether the learner actually understands the reasoning, and whether submitted work genuinely represents the student’s own learning.'
+      },
+      es: {
+        q: '¿Ver una respuesta resuelta es hacer trampa?',
+        a: 'No necesariamente. Un ejemplo resuelto puede enseñar muy bien cuando muestra el razonamiento y reduce la ayuda poco a poco. Lo decisivo es si la política escolar permite la herramienta, si el estudiante comprende el proceso y si el trabajo entregado refleja su propio aprendizaje.'
       }
     },
     {
@@ -498,6 +508,7 @@
     { en: ['Prompt', 'What you tell the AI — including the learner context, goal, material, safety rules, and teaching method.'], es: ['Prompt', 'Lo que le indicas a la IA: contexto del estudiante, meta, material, reglas de seguridad y método de enseñanza.'] },
     { en: ['Context', 'The information currently available inside the conversation.'], es: ['Contexto', 'La información disponible en la conversación actual.'] },
     { en: ['Hallucination', 'A plausible-sounding answer that is invented, unsupported, or factually wrong.'], es: ['Alucinación', 'Respuesta que suena convincente pero es inventada, sin respaldo o incorrecta.'] },
+    { en: ['Guided study modes (e.g., Study Mode)', 'Built-in interactive tutoring modes offered by some AI services; helpful guardrails, though they can still make mistakes and never replace human judgment.'], es: ['Modos de estudio guiado (p. ej., Study Mode)', 'Modos interactivos de tutoría integrados en algunos servicios de IA; son salvaguardas útiles, pero aún pueden equivocarse y nunca reemplazan el criterio humano.'] },
     { en: ['Cognitive offloading', 'Letting an external tool do the mental effort — helpful for reminders, harmful when it replaces the thinking required to learn.'], es: ['Delegación cognitiva', 'Dejar que una herramienta externa haga el esfuerzo mental: útil para recordatorios, perjudicial cuando reemplaza el pensamiento necesario para aprender.'] },
     { en: ['Independent verification', 'A short check done without AI assistance (new problem, own-words explanation, or later recall) to confirm real understanding.'], es: ['Verificación independiente', 'Comprobación breve realizada sin ayuda de la IA (problema nuevo, explicación propia o recuerdo posterior) para confirmar comprensión real.'] },
     { en: ['Session receipt', 'A short structured JSON summary produced at the end of a tutoring session — always treated as AI-reported and unverified until an adult confirms it.'], es: ['Recibo de sesión', 'Resumen breve y estructurado en JSON generado al final de una sesión — siempre tratado como reportado por IA y sin verificar hasta que un adulto lo confirme.'] },

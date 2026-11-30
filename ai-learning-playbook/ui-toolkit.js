@@ -229,7 +229,7 @@
     return `
       <div class="section-head">
         <span class="eyebrow">${esc(t('toolkit.eyebrow'))}</span>
-        <h2>${esc(t('toolkit.title'))}</h2>
+        <h1 class="section-title">${esc(t('toolkit.title'))}</h1>
         <p class="lede">${esc(t('toolkit.lede'))}</p>
       </div>
 
