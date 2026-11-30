@@ -292,6 +292,14 @@
         },
         importDupLabel: 'dup',
         importConflictLabel: 'ID conflict (will remap)',
+        conflictMessages: {
+          CONFLICT: 'Conflict detected: another tab updated this same record before your change was saved. We refreshed to the latest saved version so no data was silently overwritten — review it and re-apply if needed.',
+          RECORD_DELETED: 'This record was deleted in another tab. We refreshed to the latest saved data so the deleted item was not resurrected.',
+          PARENT_DELETED: 'The learner profile or objective was deleted in another tab. Your change was blocked and the view refreshed so deleted data was not resurrected.',
+          EPOCH_MISMATCH: 'Saved data was reset or replaced in another tab. Your stale edit was blocked and the view refreshed to the latest state.',
+          PERSISTENCE_PAUSED_OR_RESET: 'Local saving was paused or reset in another tab. Your edit was not written to IndexedDB so previously paused or cleared data stayed protected.',
+          QUOTA_EXCEEDED: 'Browser storage quota was exceeded. Previously committed records remain intact — export a JSON backup or clear space in Storage Manager.'
+        },
         optInBtn: 'Enable local saving in this browser',
         optOutBtn: 'Pause local saving (stay in memory)',
         demoBtn: 'Load synthetic demo family',
@@ -679,6 +687,14 @@
         },
         importDupLabel: 'dup.',
         importConflictLabel: 'conflicto de ID (se reasignará)',
+        conflictMessages: {
+          CONFLICT: 'Conflicto detectado: otra pestaña actualizó este mismo registro antes de guardar tu cambio. Actualizamos a la versión más reciente para evitar sobrescrituras silenciosas; revísalo y vuelve a aplicar tu cambio si hace falta.',
+          RECORD_DELETED: 'Este registro fue eliminado en otra pestaña. Actualizamos a los datos más recientes para no resucitar elementos borrados.',
+          PARENT_DELETED: 'El perfil o el objetivo fue eliminado en otra pestaña. Bloqueamos el cambio y actualizamos la vista para no resucitar datos eliminados.',
+          EPOCH_MISMATCH: 'Los datos guardados fueron reiniciados o reemplazados en otra pestaña. Bloqueamos la edición obsoleta y actualizamos la vista.',
+          PERSISTENCE_PAUSED_OR_RESET: 'El guardado local fue pausado o reiniciado en otra pestaña. Tu cambio no se escribió en IndexedDB para proteger los datos.',
+          QUOTA_EXCEEDED: 'Se superó la cuota de almacenamiento del navegador. Los datos guardados previamente siguen intactos; exporta un respaldo JSON o libera espacio en Storage Manager.'
+        },
         optInBtn: 'Activar guardado local en este navegador',
         optOutBtn: 'Pausar guardado local (solo memoria)',
         demoBtn: 'Cargar familia de ejemplo sintética',

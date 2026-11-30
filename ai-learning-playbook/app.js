@@ -171,10 +171,19 @@
     }
   }
 
-  async function persistAndNotify() {
-    const res = await store.persistIfOptedIn();
+  function describeMutationError(res) {
+    if (!res) return t('passport.storageUnavailableTitle');
+    if (res.code) {
+      const msg = t('passport.conflictMessages.' + res.code);
+      if (msg && typeof msg === 'string') return msg;
+    }
+    return res.error || t('passport.storageUnavailableTitle');
+  }
+
+  async function runMutation(ops, extraOpts) {
+    const res = await store.mutateRecords(ops, extraOpts);
     if (!res.ok) {
-      DOM.showToast(res.error || t('passport.storageUnavailableTitle'), true);
+      DOM.showToast(describeMutationError(res), true);
     }
     return res;
   }
@@ -182,7 +191,7 @@
   function setInterfaceLanguage(lang, opts) {
     const options = opts || {};
     state.interfaceLanguage = lang === 'es' ? 'es' : 'en';
-    persistAndNotify();
+    store.savePrefsOnly();
     renderAll();
     if (options.update !== false) updateUrlSafe();
   }
@@ -338,9 +347,11 @@
       if (startProj) {
         const act = EXPLORE.ACTIVITIES.find(a => a.id === startProj.dataset.startProject);
         if (act) {
-          if (!state.passport.profiles.length) {
+          const ops = [];
+          let pid = store.ensureActiveProfile();
+          if (!pid) {
             const p = {
-              id: `prof_${Date.now()}`,
+              id: `prof_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
               alias: state.interfaceLanguage === 'es' ? 'Explorador 1' : 'Explorer 1',
               grade: 'Grades 3–5',
               tutorLanguage: state.interfaceLanguage === 'es' ? 'Spanish' : 'English',
@@ -350,21 +361,30 @@
               misconceptions: [],
               createdAt: SCHEDULER.toIsoDate(new Date())
             };
-            state.passport.profiles.push(p);
-            state.activeProfileId = p.id;
+            pid = p.id;
+            state.activeProfileId = pid;
+            ops.push({ type: 'create', store: 'profiles', record: p });
           }
-          const pid = store.ensureActiveProfile();
-          state.passport.projects.push({
-            id: `proj_${Date.now()}`,
-            profileId: pid,
-            title: act[state.interfaceLanguage].title,
-            stageIndex: 0,
-            notes: act[state.interfaceLanguage].subtitle,
-            updatedAt: SCHEDULER.toIsoDate(new Date())
+          ops.push({
+            type: 'create',
+            store: 'projects',
+            requireParentProfileId: pid,
+            record: {
+              id: `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              profileId: pid,
+              title: act[state.interfaceLanguage].title,
+              stageIndex: 0,
+              notes: act[state.interfaceLanguage].subtitle,
+              updatedAt: SCHEDULER.toIsoDate(new Date())
+            }
           });
-          await persistAndNotify();
-          DOM.showToast(state.interfaceLanguage === 'es' ? 'Proyecto añadido a Actividades de hoy.' : 'Project added to Today\'s Activities.');
-          navigate('today');
+          const res = await runMutation(ops);
+          if (res.ok) {
+            DOM.showToast(state.interfaceLanguage === 'es' ? 'Proyecto añadido a Actividades de hoy.' : 'Project added to Today\'s Activities.');
+            navigate('today');
+          } else {
+            renderActivePanel();
+          }
         }
         return;
       }
@@ -374,9 +394,16 @@
       if (advProj) {
         const pr = state.passport.projects.find(p => p.id === advProj.dataset.advanceProject);
         if (pr) {
-          pr.stageIndex = Math.min(4, (pr.stageIndex || 0) + 1);
-          pr.updatedAt = SCHEDULER.toIsoDate(new Date());
-          await persistAndNotify();
+          await runMutation([{
+            type: 'update',
+            store: 'projects',
+            id: pr.id,
+            expectedRev: pr._rev || 0,
+            patch: {
+              stageIndex: Math.min(4, (pr.stageIndex || 0) + 1),
+              updatedAt: SCHEDULER.toIsoDate(new Date())
+            }
+          }]);
           renderActivePanel();
         }
         return;
@@ -424,35 +451,34 @@
       }
       if (e.target.closest('[data-load-demo]')) {
         const demo = DEMO.createDemoDataset(state.interfaceLanguage);
-        state.passport = STORAGE.applyImport(state.passport, demo, 'merge');
-        store.ensureActiveProfile();
-        const saveRes = await persistAndNotify();
+        const saveRes = await store.commitImport(demo, 'merge');
         renderActivePanel();
         if (saveRes.ok) DOM.showToast(state.interfaceLanguage === 'es' ? 'Datos sintéticos cargados (solo alias).' : 'Synthetic demo data loaded (aliases only).');
+        else DOM.showToast(describeMutationError(saveRes), true);
         return;
       }
       if (e.target.id === 'exportPassportBtn') {
-        const json = STORAGE.buildExportPayload(state.passport);
+        const json = await store.exportConsistentSnapshot();
         downloadTextFile(`ai-learning-playbook-passport-${SCHEDULER.toIsoDate(new Date())}.json`, json);
         DOM.showToast(state.interfaceLanguage === 'es' ? 'Respaldo JSON exportado.' : 'JSON backup exported.');
         return;
       }
       if (e.target.id === 'confirmImportMerge' && state.pendingImport) {
-        state.passport = STORAGE.applyImport(state.passport, state.pendingImport.data, 'merge');
+        const incoming = state.pendingImport.data;
         state.pendingImport = null;
-        store.ensureActiveProfile();
-        await persistAndNotify();
+        const res = await store.commitImport(incoming, 'merge');
         renderActivePanel();
-        DOM.showToast(state.interfaceLanguage === 'es' ? 'Respaldo combinado sin duplicados.' : 'Backup merged safely (duplicates skipped).');
+        if (res.ok) DOM.showToast(state.interfaceLanguage === 'es' ? 'Respaldo combinado sin duplicados.' : 'Backup merged safely (duplicates skipped).');
+        else DOM.showToast(describeMutationError(res), true);
         return;
       }
       if (e.target.id === 'confirmImportReplace' && state.pendingImport) {
-        state.passport = STORAGE.applyImport(state.passport, state.pendingImport.data, 'replace');
+        const incoming = state.pendingImport.data;
         state.pendingImport = null;
-        store.ensureActiveProfile();
-        await persistAndNotify();
+        const res = await store.commitImport(incoming, 'replace');
         renderActivePanel();
-        DOM.showToast(state.interfaceLanguage === 'es' ? 'Datos reemplazados con el respaldo.' : 'Existing data replaced with backup.');
+        if (res.ok) DOM.showToast(state.interfaceLanguage === 'es' ? 'Datos reemplazados con el respaldo.' : 'Existing data replaced with backup.');
+        else DOM.showToast(describeMutationError(res), true);
         return;
       }
       if (e.target.id === 'cancelImportBtn') {
@@ -477,12 +503,10 @@
       const delProf = e.target.closest('[data-delete-profile]');
       if (delProf) {
         const pid = delProf.dataset.deleteProfile;
-        state.passport = STORAGE.deleteProfileCascade(state.passport, pid);
         if (state.builder.selectedProfileId === pid) state.builder.selectedProfileId = '';
-        store.ensureActiveProfile();
-        await persistAndNotify();
+        const res = await runMutation([{ type: 'deleteProfileCascade', profileId: pid }]);
         renderActivePanel();
-        DOM.showToast(state.interfaceLanguage === 'es' ? 'Perfil y registros asociados eliminados.' : 'Profile and all linked records deleted.');
+        if (res.ok) DOM.showToast(state.interfaceLanguage === 'es' ? 'Perfil y registros asociados eliminados.' : 'Profile and all linked records deleted.');
         return;
       }
 
@@ -490,9 +514,7 @@
       const delObj = e.target.closest('[data-delete-obj]');
       if (delObj) {
         const oid = delObj.dataset.deleteObj;
-        state.passport.objectives = state.passport.objectives.filter(o => o.id !== oid);
-        state.passport.reviews = state.passport.reviews.filter(r => r.objectiveId !== oid);
-        await persistAndNotify();
+        await runMutation([{ type: 'delete', store: 'objectives', id: oid }]);
         renderActivePanel();
         return;
       }
@@ -510,10 +532,15 @@
             intervals: state.reviewIntervals,
             stepIndex: 0
           });
-          state.passport.reviews.push(rev);
-          await persistAndNotify();
+          const res = await runMutation([{
+            type: 'create',
+            store: 'reviews',
+            record: rev,
+            requireParentProfileId: obj.profileId,
+            requireObjectiveId: obj.id
+          }]);
           renderActivePanel();
-          DOM.showToast(`${state.interfaceLanguage === 'es' ? 'Repaso programado:' : 'Review scheduled:'} ${rev.dueDate}`);
+          if (res.ok) DOM.showToast(`${state.interfaceLanguage === 'es' ? 'Repaso programado:' : 'Review scheduled:'} ${rev.dueDate}`);
         }
         return;
       }
@@ -532,18 +559,18 @@
         const action = recBtn.dataset.receiptAction;
         const rec = state.passport.receipts.find(r => r.id === rid);
         if (!rec) return;
-        if (action === 'confirm') {
-          rec.verificationStatus = 'parent_confirmed';
+        if (action === 'confirm' || action === 'reject') {
           editingReceiptId = null;
-          await persistAndNotify();
+          const nextStatus = action === 'confirm' ? 'parent_confirmed' : 'rejected';
+          const res = await runMutation([{
+            type: 'update',
+            store: 'receipts',
+            id: rec.id,
+            expectedRev: rec._rev || 0,
+            patch: { verificationStatus: nextStatus }
+          }]);
           renderActivePanel();
-          DOM.showToast(t('passport.receiptStatusConfirmed'));
-        } else if (action === 'reject') {
-          rec.verificationStatus = 'rejected';
-          editingReceiptId = null;
-          await persistAndNotify();
-          renderActivePanel();
-          DOM.showToast(t('passport.receiptStatusRejected'));
+          if (res.ok) DOM.showToast(t(action === 'confirm' ? 'passport.receiptStatusConfirmed' : 'passport.receiptStatusRejected'));
         } else if (action === 'correct') {
           editingReceiptId = rid;
           renderActivePanel();
@@ -556,12 +583,12 @@
         return;
       }
 
-      // Save review intervals
+      // Save review intervals (pref only — never rewrites IndexedDB!)
       if (e.target.id === 'saveIntervalsBtn') {
         const inp = document.getElementById('reviewIntervalsInput');
         if (inp) {
           state.reviewIntervals = SCHEDULER.parseIntervals(inp.value);
-          await persistAndNotify();
+          store.savePrefsOnly();
           renderActivePanel();
           DOM.showToast(`${state.interfaceLanguage === 'es' ? 'Intervalos guardados:' : 'Intervals saved:'} ${state.reviewIntervals.join(', ')}d`);
         }
@@ -598,25 +625,37 @@
             stepIndex: rev.stepIndex,
             outcome: 'independent'
           });
-          rev.lastCompletedAt = todayIso;
-          rev.stepIndex = next.stepIndex;
-          rev.intervalDays = next.intervalDays;
-          rev.dueDate = next.dueDate;
-          rev.status = 'upcoming';
-          await persistAndNotify();
+          const res = await runMutation([{
+            type: 'update',
+            store: 'reviews',
+            id: rev.id,
+            expectedRev: rev._rev || 0,
+            patch: {
+              lastCompletedAt: todayIso,
+              stepIndex: next.stepIndex,
+              intervalDays: next.intervalDays,
+              dueDate: next.dueDate,
+              status: 'upcoming'
+            }
+          }]);
           renderActivePanel();
-          DOM.showToast(`${state.interfaceLanguage === 'es' ? 'Próximo repaso:' : 'Next review:'} ${rev.dueDate}`);
+          if (res.ok) DOM.showToast(`${state.interfaceLanguage === 'es' ? 'Próximo repaso:' : 'Next review:'} ${next.dueDate}`);
         }
         return;
       }
       const snoozeRev = e.target.closest('[data-review-snooze]');
       if (snoozeRev) {
-        const idx = state.passport.reviews.findIndex(r => r.id === snoozeRev.dataset.reviewSnooze);
-        if (idx >= 0) {
+        const rev = state.passport.reviews.find(r => r.id === snoozeRev.dataset.reviewSnooze);
+        if (rev) {
           const todayIso = SCHEDULER.toIsoDate(new Date());
           const nextDate = SCHEDULER.addDays(todayIso, 2);
-          state.passport.reviews[idx] = SCHEDULER.rescheduleReview(state.passport.reviews[idx], nextDate);
-          await persistAndNotify();
+          await runMutation([{
+            type: 'update',
+            store: 'reviews',
+            id: rev.id,
+            expectedRev: rev._rev || 0,
+            patch: { dueDate: nextDate, status: 'rescheduled' }
+          }]);
           renderActivePanel();
         }
         return;
@@ -625,8 +664,13 @@
       if (archRev) {
         const rev = state.passport.reviews.find(r => r.id === archRev.dataset.reviewArchive);
         if (rev) {
-          rev.status = 'archived';
-          await persistAndNotify();
+          await runMutation([{
+            type: 'update',
+            store: 'reviews',
+            id: rev.id,
+            expectedRev: rev._rev || 0,
+            patch: { status: 'archived' }
+          }]);
           renderActivePanel();
         }
         return;
@@ -797,13 +841,17 @@
         return;
       }
 
-      // Objective state change
+      // Objective state change (transactional optimistic concurrency check!)
       if (target.dataset.objState) {
         const obj = state.passport.objectives.find(o => o.id === target.dataset.objState);
         if (obj) {
-          obj.state = target.value;
-          obj.updatedAt = SCHEDULER.toIsoDate(new Date());
-          await persistAndNotify();
+          await runMutation([{
+            type: 'update',
+            store: 'objectives',
+            id: obj.id,
+            expectedRev: obj._rev || 0,
+            patch: { state: target.value, updatedAt: SCHEDULER.toIsoDate(new Date()) }
+          }]);
           renderActivePanel();
         }
         return;
@@ -854,9 +902,8 @@
           misconceptions: String(fd.get('misconceptions') || '').split(/[,;]+/).map(s => s.trim()).filter(Boolean),
           createdAt: SCHEDULER.toIsoDate(new Date())
         };
-        state.passport.profiles.push(profile);
-        state.activeProfileId = profile.id;
-        const saveRes = await persistAndNotify();
+        const saveRes = await runMutation([{ type: 'create', store: 'profiles', record: profile }]);
+        if (saveRes.ok) state.activeProfileId = profile.id;
         renderActivePanel();
         if (saveRes.ok) DOM.showToast(state.interfaceLanguage === 'es' ? `Perfil creado: ${alias}` : `Profile created: ${alias}`);
         return;
@@ -878,8 +925,7 @@
           notes: String(fd.get('notes') || '').trim(),
           updatedAt: SCHEDULER.toIsoDate(new Date())
         };
-        state.passport.objectives.push(obj);
-        await persistAndNotify();
+        await runMutation([{ type: 'create', store: 'objectives', record: obj, requireParentProfileId: pid }]);
         renderActivePanel();
         return;
       }
@@ -903,15 +949,16 @@
           id: `rec_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           profileId: pid
         });
-        state.passport.receipts.push(saved);
         // NOTE: Intentionally NEVER auto-promotes objective mastery! Always stays ai_reported_unverified.
-        await persistAndNotify();
+        const mutRes = await runMutation([{ type: 'create', store: 'receipts', record: saved, requireParentProfileId: pid }]);
         renderActivePanel();
-        DOM.showToast(
-          res.warnings.length
-            ? `${t('passport.receiptStatusUnverified')} (${res.warnings[0]})`
-            : t('passport.receiptStatusUnverified')
-        );
+        if (mutRes.ok) {
+          DOM.showToast(
+            res.warnings.length
+              ? `${t('passport.receiptStatusUnverified')} (${res.warnings[0]})`
+              : t('passport.receiptStatusUnverified')
+          );
+        }
         return;
       }
 
@@ -945,8 +992,7 @@
           source: 'manual_parent_entry',
           verificationStatus: 'parent_confirmed'
         });
-        state.passport.receipts.push(saved);
-        await persistAndNotify();
+        await runMutation([{ type: 'create', store: 'receipts', record: saved, requireParentProfileId: pid }]);
         renderActivePanel();
         return;
       }
@@ -957,12 +1003,19 @@
         const rec = state.passport.receipts.find(r => r.id === rid);
         const fd = new FormData(form);
         if (rec) {
-          rec.parentNotes = String(fd.get('parentNotes') || '').trim();
-          rec.verificationStatus = 'parent_corrected';
           editingReceiptId = null;
-          await persistAndNotify();
+          const res = await runMutation([{
+            type: 'update',
+            store: 'receipts',
+            id: rec.id,
+            expectedRev: rec._rev || 0,
+            patch: {
+              parentNotes: String(fd.get('parentNotes') || '').trim(),
+              verificationStatus: 'parent_corrected'
+            }
+          }]);
           renderActivePanel();
-          DOM.showToast(t('passport.receiptStatusCorrected'));
+          if (res.ok) DOM.showToast(t('passport.receiptStatusCorrected'));
         }
         return;
       }
@@ -977,8 +1030,11 @@
         const notes = String(fd.get('notes') || '').trim();
         if (!pid || !objectiveId || !notes) return;
 
+        const obj = state.passport.objectives.find(o => o.id === objectiveId);
+        if (!obj) return;
+
         const todayIso = SCHEDULER.toIsoDate(new Date());
-        state.passport.verifications.push({
+        const verRecord = {
           id: `ver_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           profileId: pid,
           objectiveId,
@@ -986,62 +1042,78 @@
           method,
           outcome,
           notes
-        });
+        };
 
-        const obj = state.passport.objectives.find(o => o.id === objectiveId);
-        if (obj) {
+        const computeObjState = currentObj => {
           if (outcome === 'independent') {
-            obj.state = (method === 'delayed_retrieval' || obj.state === 'independently_demonstrated' || obj.state === 'review_due')
+            return (method === 'delayed_retrieval' || currentObj.state === 'independently_demonstrated' || currentObj.state === 'review_due')
               ? 'retention_verified'
               : 'independently_demonstrated';
-          } else if (outcome === 'partial_hints') {
-            obj.state = 'occasional_hints';
-          } else if (outcome === 'assisted') {
-            obj.state = 'substantial_assistance';
-          } else {
-            obj.state = 'needs_instruction';
           }
-          obj.updatedAt = todayIso;
+          if (outcome === 'partial_hints') return 'occasional_hints';
+          if (outcome === 'assisted') return 'substantial_assistance';
+          return 'needs_instruction';
+        };
 
-          // Update or create deterministic spaced review
-          const existingRev = state.passport.reviews.find(r => r.objectiveId === objectiveId && r.status !== 'archived');
-          if (existingRev) {
-            const next = SCHEDULER.computeNextReview({
-              intervals: state.reviewIntervals,
-              todayIso,
-              stepIndex: existingRev.stepIndex,
-              outcome
-            });
-            existingRev.stepIndex = next.stepIndex;
-            existingRev.intervalDays = next.intervalDays;
-            existingRev.dueDate = next.dueDate;
-            existingRev.lastCompletedAt = todayIso;
-            existingRev.status = 'upcoming';
-          } else {
-            const next = SCHEDULER.computeNextReview({
-              intervals: state.reviewIntervals,
-              todayIso,
-              stepIndex: 0,
-              outcome
-            });
-            state.passport.reviews.push({
-              id: `rev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              profileId: pid,
-              objectiveId,
-              title: obj.title,
-              createdAt: todayIso,
-              dueDate: next.dueDate,
-              stepIndex: next.stepIndex,
-              intervalDays: next.intervalDays,
-              status: 'upcoming',
-              lastCompletedAt: todayIso
-            });
+        const ops = [
+          {
+            type: 'create',
+            store: 'verifications',
+            record: verRecord,
+            requireParentProfileId: pid,
+            requireObjectiveId: objectiveId
+          },
+          {
+            type: 'update',
+            store: 'objectives',
+            id: objectiveId,
+            expectedRev: obj._rev || 0,
+            transform: currentObj => Object.assign({}, currentObj, {
+              state: computeObjState(currentObj),
+              updatedAt: todayIso
+            })
+          },
+          {
+            type: 'upsertReviewForObjective',
+            profileId: pid,
+            objectiveId,
+            buildReview: (existingRev, liveObj) => {
+              const next = SCHEDULER.computeNextReview({
+                intervals: state.reviewIntervals,
+                todayIso,
+                stepIndex: existingRev ? existingRev.stepIndex : 0,
+                outcome
+              });
+              if (existingRev) {
+                return Object.assign({}, existingRev, {
+                  stepIndex: next.stepIndex,
+                  intervalDays: next.intervalDays,
+                  dueDate: next.dueDate,
+                  lastCompletedAt: todayIso,
+                  status: 'upcoming'
+                });
+              }
+              return {
+                id: `rev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                profileId: pid,
+                objectiveId,
+                title: liveObj.title,
+                createdAt: todayIso,
+                dueDate: next.dueDate,
+                stepIndex: next.stepIndex,
+                intervalDays: next.intervalDays,
+                status: 'upcoming',
+                lastCompletedAt: todayIso
+              };
+            }
           }
-        }
+        ];
 
-        await persistAndNotify();
+        const mutRes = await runMutation(ops);
         renderActivePanel();
-        DOM.showToast(state.interfaceLanguage === 'es' ? 'Verificación independiente registrada.' : 'Independent verification recorded.');
+        if (mutRes.ok) {
+          DOM.showToast(state.interfaceLanguage === 'es' ? 'Verificación independiente registrada.' : 'Independent verification recorded.');
+        }
       }
     });
   }
@@ -1066,7 +1138,7 @@
 
     wireEvents();
     store.subscribe((_, reason) => {
-      if (reason === 'sync') renderActivePanel();
+      if (reason === 'sync' || reason === 'conflict') renderActivePanel();
     });
     renderAll();
 
@@ -1088,6 +1160,7 @@
         return { ok: true, preview: state.pendingImport.preview };
       },
       exportBackupText: () => STORAGE.buildExportPayload(state.passport),
+      exportBackupTextAsync: () => store.exportConsistentSnapshot(),
       renderAll
     };
   }

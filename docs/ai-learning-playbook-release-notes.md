@@ -1,7 +1,7 @@
 # AI Learning Playbook (Project Renaissance) — Release Notes, Privacy Review & Deployment Guide
 
-**Version:** `2026.11.30.2` (supersedes `2026.09.06.3`)  
-**Branch:** `feat/ai-learning-playbook-renaissance` (Phase 5 hardened release candidate)  
+**Version:** `2026.11.30.3` (supersedes `2026.11.30.2`)  
+**Branch:** `main`  
 **Public URL (preserved):** `https://hmarquardt.github.io/junkdrawer/ai-learning-playbook.html`
 
 ---
@@ -34,6 +34,13 @@
 
 ### Phase 4 — Learning Beyond School
 - **Explore & Discover:** Curated EN/ES guided activities across **Grandparent Mode** (complete 10-, 20-, and 30-minute shared conversation activities with zero tech assumptions), **Curiosity Lab**, **Critical Thinking Lab**, **Real-World Learning** (budgeting, garden/nature, everyday engineering, cooking), **Project-Based Learning** (5-stage multi-session projects tracked inside Learning Passport / Today view), **AI Literacy**, and **Summer & Enrichment**.
+
+### Patch Release — Transactional Record-Level Concurrency Control (`2026.11.30.3`)
+- Replaced whole-dataset `clear()` + rewrite during ordinary edits with transactional record-level IndexedDB mutations (`commitRecordMutation`) guarded by database `meta.epoch`, monotonic `meta.revision`, and per-record `_rev` optimistic concurrency checks inside single `readwrite` transactions.
+- Prevented silent lost updates when two tabs write independently before receiving `BroadcastChannel` notifications; explicitly surface same-record write conflicts (`CONFLICT`) and refresh to the latest committed record.
+- Prevented stale tabs from resurrecting deleted profiles (`PARENT_DELETED` / `RECORD_DELETED`) or reset/replaced datasets (`EPOCH_MISMATCH` / `PERSISTENCE_PAUSED_OR_RESET`).
+- Hardened pausing/re-enabling persistence so paused tabs never clobber in-memory guest edits or overwrite previously saved IndexedDB records (re-enabling merges safely inside a single transaction).
+- Guaranteed atomic rollback on mid-transaction failures (`QuotaExceededError` / abort), consistent multi-store `readonly` snapshot exports (stripping internal `_rev`), and zero-migration backward compatibility with `v2026.11.30.2` IndexedDB records.
 
 ### Phase 5 — Adversarial Release Hardening (`2026.11.30.2`)
 - Hardened backup migration (`storage.js`) to reject prototype-pollution payloads recursively, drop orphaned records with missing `profileId`, strip cross-profile `objectiveId` mismatches, validate review calendar dates & objective enums, clamp project stages, and surface/remap conflicting IDs on merge while preserving child links.

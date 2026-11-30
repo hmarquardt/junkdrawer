@@ -233,6 +233,7 @@ test('Complete Learning Passport lifecycle: opt-in persistence, XSS-safe receipt
   await page.locator('#verNotes').fill('Solved 3x - 5 = 16 on paper with zero hints.');
   await page.locator('#independentVerifyForm button[type="submit"]').click();
 
+  await page.waitForFunction(() => window.__AI_PLAYBOOK_TEST__.state.passport.objectives[0]?.state === 'independently_demonstrated');
   const objStateAfter = await page.evaluate(() => window.__AI_PLAYBOOK_TEST__.state.passport.objectives[0].state);
   expect(objStateAfter).toBe('independently_demonstrated');
 
@@ -264,6 +265,7 @@ test('Complete Learning Passport lifecycle: opt-in persistence, XSS-safe receipt
 
   // Delete profile cascades cleanly, then reset wipes everything
   await page.locator('[data-delete-profile]').first().click();
+  await page.waitForFunction(() => window.__AI_PLAYBOOK_TEST__.state.passport.profiles.length === 0);
   const afterDel = await page.evaluate(() => ({
     p: window.__AI_PLAYBOOK_TEST__.state.passport.profiles.length,
     o: window.__AI_PLAYBOOK_TEST__.state.passport.objectives.length,
@@ -410,7 +412,8 @@ test('Phase 5 adversarial: pausing persistence clarifies retained data, quota er
     window.__AI_PLAYBOOK_TEST__.renderAll();
     if (res.ok) throw new Error('Expected quota failure');
   });
-  await expect(pageA.locator('#storageErrorBanner')).toContainText('QuotaExceededError');
+  await expect(pageA.locator('#storageErrorBanner')).toHaveAttribute('data-error-code', 'QUOTA_EXCEEDED');
+  await expect(pageA.locator('#storageErrorBanner')).toContainText('storage quota');
 
   // Pause persistence -> banner MUST explicitly clarify previously saved records remain until erased
   await pageA.locator('#optOutStorageBtn').click();

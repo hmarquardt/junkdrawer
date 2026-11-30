@@ -188,8 +188,11 @@
       : st.optIn
         ? `<div class="notice notice-info" id="storageStatusBanner"><strong>${esc(t('passport.storageOnTitle'))}</strong><p style="margin:6px 0 0">${esc(t('passport.storageOnDesc'))}</p></div>`
         : `<div class="notice" id="storageStatusBanner"><strong>${esc(t('passport.storageOffTitle'))}</strong><p style="margin:6px 0 0">${esc(t('passport.storageOffDesc'))}</p>${st.hasSavedSnapshot ? `<p style="margin:6px 0 0;font-weight:700">${esc(t('passport.storagePausedNote'))}</p>` : ''}</div>`;
-    const storageErrorBanner = st.lastError
-      ? `<div class="notice notice-danger" id="storageErrorBanner" role="alert">${esc(st.lastError)}</div>`
+    const localizedErr = st.lastErrorCode && t('passport.conflictMessages.' + st.lastErrorCode)
+      ? t('passport.conflictMessages.' + st.lastErrorCode)
+      : st.lastError;
+    const storageErrorBanner = localizedErr
+      ? `<div class="notice notice-danger" id="storageErrorBanner" role="alert" data-error-code="${esc(st.lastErrorCode || '')}">${esc(localizedErr)}</div>`
       : '';
 
     const formatGrade = g => (lang === 'es' ? String(g || '').replace('Grades ', 'Grados ') : g);
