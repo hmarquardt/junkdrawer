@@ -174,33 +174,63 @@ test.describe('Zero to Hero: An AI Journey', () => {
       }
     }
 
-    // Verify CFLab analytics is strictly inert in draft/local preview AND UTM parser + canonical work cleanly
+    // Verify release state (no noindex, no draft labels), free-tier limit clarity,
+    // CFLab analytics schema + inert local mode + DNT/GPC opt-out + UTM parsing
     expect(analyticsCalls).toEqual([]);
     const analyticsCheck = await page.evaluate(() => {
       const a = window.__ZTH_ANALYTICS__;
       const canonical = document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '';
+      const robots = document.querySelector('meta[name="robots"]')?.getAttribute('content') || '';
+      const bodyText = document.body.innerText || '';
       const payload = a.buildPayload('?utm_source=test&utm_medium=social&utm_campaign=launch&utm_content=card&utm_term=demo');
       return {
         endpoint: a.endpoint,
         siteId: a.siteId,
         isDraft: a.isDraftOrNoindex(),
         isAllowed: a.isAllowedEnvironment(),
+        robots,
+        hasDraftLabel: /draft preview|editorial draft/i.test(bodyText),
+        hasFreeLimitNote: /more than one session/i.test(bodyText),
         canonical,
-        utm: payload.utm,
+        payload,
       };
     });
     expect(analyticsCheck.endpoint).toBe('https://analytics.aismallbizguru.com/collect');
     expect(analyticsCheck.siteId).toBe('as_i5CfW5DyIwS3Zd0prGvRkF');
-    expect(analyticsCheck.isDraft).toBe(true);
+    expect(analyticsCheck.robots).toBe('');
+    expect(analyticsCheck.isDraft).toBe(false);
+    expect(analyticsCheck.hasDraftLabel).toBe(false);
+    expect(analyticsCheck.hasFreeLimitNote).toBe(true);
+    // Still inert on file:// / localhost
     expect(analyticsCheck.isAllowed).toBe(false);
     expect(analyticsCheck.canonical).toBe('https://hmarquardt.github.io/junkdrawer/zero-to-hero-ai-journey.html');
-    expect(analyticsCheck.utm).toEqual({
+    expect(analyticsCheck.payload.site).toBe('as_i5CfW5DyIwS3Zd0prGvRkF');
+    expect(analyticsCheck.payload.kind).toBe('pageview');
+    expect(analyticsCheck.payload.name).toBe('pageview');
+    expect(analyticsCheck.payload.session).toMatch(/^s_/);
+    expect(analyticsCheck.payload.event_uid).toMatch(/^e_/);
+    expect(analyticsCheck.payload.utm).toEqual({
       source: 'test',
       medium: 'social',
       campaign: 'launch',
       content: 'card',
       term: 'demo',
     });
+
+    // Verify Do Not Track (DNT) and Global Privacy Control (GPC) opt-out flags
+    const privacyCheck = await page.evaluate(() => {
+      const a = window.__ZTH_ANALYTICS__;
+      const baseline = a.isOptedOut();
+      Object.defineProperty(navigator, 'doNotTrack', { value: '1', configurable: true });
+      const dntOn = a.isOptedOut();
+      Object.defineProperty(navigator, 'doNotTrack', { value: '0', configurable: true });
+      Object.defineProperty(navigator, 'globalPrivacyControl', { value: true, configurable: true });
+      const gpcOn = a.isOptedOut();
+      return { baseline, dntOn, gpcOn };
+    });
+    expect(privacyCheck.baseline).toBe(false);
+    expect(privacyCheck.dntOn).toBe(true);
+    expect(privacyCheck.gpcOn).toBe(true);
 
     expect(errors).toEqual([]);
     await context.close();
