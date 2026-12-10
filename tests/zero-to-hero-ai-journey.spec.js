@@ -178,7 +178,7 @@ test.describe('Zero to Hero: An AI Journey', () => {
     }
 
     }
-    // Verify draft or released state, free-tier limit clarity,
+    // Verify release state (no noindex, no draft labels), free-tier limit clarity,
     // CFLab analytics schema + inert local mode + DNT/GPC opt-out + UTM parsing
     expect(analyticsCalls).toEqual([]);
     const analyticsCheck = await page.evaluate(() => {
@@ -193,7 +193,7 @@ test.describe('Zero to Hero: An AI Journey', () => {
         isDraft: a.isDraftOrNoindex(),
         isAllowed: a.isAllowedEnvironment(),
         robots,
-        hasDraftLabel: /draft redesign|draft preview|editorial draft/i.test(bodyText),
+        hasDraftLabel: /draft redesign|draft preview|editorial draft|not released/i.test(bodyText),
         hasFreeLimitNote: /more than one session/i.test(bodyText),
         canonical,
         payload,
@@ -201,8 +201,9 @@ test.describe('Zero to Hero: An AI Journey', () => {
     });
     expect(analyticsCheck.endpoint).toBe('https://analytics.aismallbizguru.com/collect');
     expect(analyticsCheck.siteId).toBe('as_i5CfW5DyIwS3Zd0prGvRkF');
-    expect(analyticsCheck.isDraft).toBe(analyticsCheck.robots.includes('noindex'));
-    expect(analyticsCheck.hasDraftLabel).toBe(analyticsCheck.isDraft);
+    expect(analyticsCheck.robots).toBe('');
+    expect(analyticsCheck.isDraft).toBe(false);
+    expect(analyticsCheck.hasDraftLabel).toBe(false);
     expect(analyticsCheck.hasFreeLimitNote).toBe(true);
     // Still inert on file:// / localhost
     expect(analyticsCheck.isAllowed).toBe(false);
