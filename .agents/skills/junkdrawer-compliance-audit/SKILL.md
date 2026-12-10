@@ -34,7 +34,8 @@ Exit code is non-zero if any **errors** exist; warnings never fail the run.
 **Warnings** (usually fix, some are legitimate exceptions):
 
 - No `rel="icon"` favicon
-- Public page without an `analytics-lite.js` tag (and no own `window.JunkStatsConfig`)
+- Public page without any analytics (no `analytics-lite.js` tag, no own `window.JunkStatsConfig`, and no
+  registered CFLab collector `analytics.aismallbizguru.com/script.js`)
 - Hidden (`"hide": true`) page that does include analytics
 - `analytics-dashboard.html` is always exempt from analytics checks
 

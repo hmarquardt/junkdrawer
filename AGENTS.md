@@ -69,7 +69,34 @@ When you update a file's footer version, also update the corresponding entry in 
 
 ### 5. Analytics Lite
 
-Public user-facing pages should include the local Analytics Lite / JunkStats tracker. Add this script tag near the end of `<head>` when the page has a normal head section, or before `</body>` if the structure is unusual:
+Public user-facing pages should include a privacy-conscious local tracker. New pages may use either of
+two integrations:
+
+**CFLab (preferred for new pages).** The universal web project standard (`WPS-03` in Elastic Banana's
+`skills/web-project-standard/SKILL.md`) requires the registered CFLab Analytics platform and explicitly
+prohibits pointing new projects at legacy LabBox. The Junk Drawer site is registered as
+`as_i5CfW5DyIwS3Zd0prGvRkF`; load it only on the production origin, and always honor DNT and GPC:
+
+```html
+<script>
+(function () {
+  try {
+    if (location.protocol !== 'https:' || location.hostname !== 'hmarquardt.github.io') return;
+    if (navigator.doNotTrack === '1' || window.doNotTrack === '1') return;
+    if (navigator.globalPrivacyControl === true) return;
+    var s = document.createElement('script');
+    s.src = 'https://analytics.aismallbizguru.com/script.js';
+    s.setAttribute('data-site', 'as_i5CfW5DyIwS3Zd0prGvRkF');
+    s.defer = true;
+    document.head.appendChild(s);
+  } catch (e) {}
+})();
+</script>
+```
+
+**Analytics Lite (legacy, still used across most of this collection).** Add this script tag near the
+end of `<head>` when the page has a normal head section, or before `</body>` if the structure is
+unusual:
 
 ```html
 <script
