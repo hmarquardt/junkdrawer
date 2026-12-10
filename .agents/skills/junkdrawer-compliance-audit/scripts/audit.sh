@@ -99,6 +99,9 @@ for F in $FILES; do
   HAS_FAVICON="$(grep -c 'rel="icon"' "$F" || true)"
   HAS_ANALYTICS="$(grep -c 'analytics-lite.js' "$F" || true)"
   HAS_OWN_STATS="$(grep -c 'JunkStatsConfig' "$F" || true)"
+  # The universal web standard (WPS-03) supersedes legacy LabBox: new public
+  # pages should use the registered CFLab collector instead of analytics-lite.js.
+  HAS_CFLAB="$(grep -c 'analytics\.aismallbizguru\.com/script\.js' "$F" || true)"
 
   IN_JSON="$(jq -r --arg p "$F" 'if .pages | has($p) then "yes" else "no" end' "$JSON")"
   JSON_VER="$(jq -r --arg p "$F" '.pages[$p].version // empty' "$JSON")"
@@ -127,8 +130,8 @@ for F in $FILES; do
   if [ "$F" != "analytics-dashboard.html" ]; then
     if [ "$HIDDEN" = "true" ] && [ "$HAS_ANALYTICS" -gt 0 ]; then
       warn "hidden page includes analytics-lite.js"
-    elif [ "$HIDDEN" != "true" ] && [ "$HAS_ANALYTICS" -eq 0 ] && [ "$HAS_OWN_STATS" -eq 0 ]; then
-      warn "public page has no analytics-lite.js (and no own JunkStatsConfig)"
+    elif [ "$HIDDEN" != "true" ] && [ "$HAS_ANALYTICS" -eq 0 ] && [ "$HAS_OWN_STATS" -eq 0 ] && [ "$HAS_CFLAB" -eq 0 ]; then
+      warn "public page has no analytics (analytics-lite.js, own JunkStatsConfig, or registered CFLab collector)"
     fi
   fi
 
