@@ -1,38 +1,42 @@
 /*
  * DELAY DARIO — lounge.js
- * Procedural Three.js environment for the Accelerationist Invitational.
- * No external assets, no licenses to chase: every texture and mesh is generated at runtime.
+ * A dark satirical political-tech arcade artifact.
+ *
+ * The target is a stylised caricature of Dario Amodei rendered as a cold
+ * scanning-target portrait: obsidian and cyan duotone, wire rings and wedge
+ * dividers laid over the face. Nothing graphic, nothing injured — the satire is
+ * that the policy debate has a face, and the board is that face.
+ *
+ * Everything is procedural. No external assets, no licenses to chase.
  *
  * Exposes window.DelayDarioLounge = { Model, build }
- *   Model  — the single source of truth for board geometry + scoring bands.
- *            game.js and the tests both read this, so the picture on the board and the
- *            numbers in the scorecard can never disagree.
- *   build  — constructs the scene and returns a small controller api.
  */
 window.DelayDarioLounge = (function () {
   'use strict';
 
   /* ------------------------------------------------------------------ *
-   * Board model
+   * Target model
    *
-   * Regulation steel-tip proportions, expressed as fractions of the
-   * scoring radius so the geometry and the hit-testing share one set of
-   * numbers. (Real board: 170mm scoring radius, 99/107mm treble,
-   * 162mm double inner, 15.9mm outer bull, 6.35mm bull.)
+   * Regulation steel-tip proportions as fractions of the scoring radius, so
+   * the painted board and the hit-testing share one set of numbers.
    * ------------------------------------------------------------------ */
+
+  /* Even indices are the open frontier, odd indices are the gatekeeping bloc,
+   * so the board alternates cold and red all the way round. Accelerationism
+   * sits on the right, Regulatory Capture on the left. */
   var WEDGES = [
-    { name: 'Permissionless R&D', value: 25, sign: 1 },
-    { name: 'Regulatory Capture', value: -25, sign: -1 },
-    { name: 'Open Weights', value: 20, sign: 1 },
-    { name: 'Compute Caps', value: -20, sign: -1 },
+    { name: 'Open Weights', value: 25, sign: 1 },
+    { name: 'Safety Theater', value: -18, sign: -1 },
+    { name: 'Compute Abundance', value: 18, sign: 1 },
+    { name: 'Closed Models', value: -18, sign: -1 },
+    { name: 'Accelerationism', value: 25, sign: 1 },
+    { name: 'Compute Caps', value: -25, sign: -1 },
     { name: 'Open Research', value: 18, sign: 1 },
-    { name: 'Licensing Barriers', value: -18, sign: -1 },
-    { name: 'Model Portability', value: 18, sign: 1 },
-    { name: 'API Lock-In', value: -18, sign: -1 },
-    { name: 'Public Benchmarks', value: 15, sign: 1 },
-    { name: 'Closed Standards', value: -15, sign: -1 },
+    { name: 'Policy Delay', value: -15, sign: -1 },
     { name: 'Interoperability', value: 15, sign: 1 },
-    { name: 'Compliance Bureaucracy', value: -15, sign: -1 }
+    { name: 'Frontier Control', value: -15, sign: -1 },
+    { name: 'Regulatory Capture', value: -25, sign: -1 },
+    { name: 'Public Benchmarks', value: 15, sign: 1 }
   ];
 
   var BAND = {
@@ -44,18 +48,16 @@ window.DelayDarioLounge = (function () {
     DOUBLE_OUT: 1.0
   };
 
-  var R = 0.40;          // scoring radius in metres (a showpiece-sized board)
-  var CENTER_Y = 1.73;   // regulation board height to the bull
-  var FACE_Z = 0.052;    // board face plane, in front of the panelled wall
+  var R = 0.40;          // scoring radius in metres
+  var CENTER_Y = 1.62;   // bull height
+  var FACE_Z = 0.332;    // the board is mounted proud of the monolith face
 
-  var BULL_VALUE = 10;
-  var OUTER_BULL_VALUE = 5;
+  var BULL_VALUE = 50;          // the crown sigil on the forehead
+  var OUTER_BULL_VALUE = 15;
 
   var TAU = Math.PI * 2;
   var STEP = TAU / WEDGES.length;
 
-  /* Wedge 0 is centred on 12 o'clock and they run clockwise. The canvas
-   * painter and the hit test both use this one convention. */
   function wedgeIndexAt(dx, dy) {
     var a = Math.atan2(dx, dy);        // 0 at 12 o'clock, increasing clockwise
     if (a < 0) a += TAU;
@@ -64,28 +66,20 @@ window.DelayDarioLounge = (function () {
 
   function angleOfWedge(i) { return (i + 0.5) * STEP; }
 
-  /* Point at the centre of a wedge, as a fraction of R. Used by tests and
-   * by the aim-assist so "wedge 4" means the same place everywhere. */
   function pointFor(i, r) {
     var a = angleOfWedge(i);
     var rad = (r === undefined ? 0.35 : r) * R;
     return { x: Math.sin(a) * rad, y: Math.cos(a) * rad };
   }
 
-  /**
-   * Score a landing point given as an offset in metres from the bull.
-   * Returns { inBoard, band, name, wedge, wedgeValue, multiplier, value, text }
-   */
   function evaluate(dx, dy) {
     var r = Math.sqrt(dx * dx + dy * dy) / R;
-    // Anything beyond the double ring's outer edge is a miss.
     if (r > BAND.DOUBLE_OUT) {
       return {
-        inBoard: false, band: 'miss', name: 'Off the board', wedge: -1,
-        wedgeValue: 0, multiplier: 0, value: 0, text: 'Off the board'
+        inBoard: false, band: 'miss', name: 'Off target', wedge: -1,
+        wedgeValue: 0, multiplier: 0, value: 0, text: 'Off target'
       };
     }
-    // The wedge face proper starts at the outer bull wire.
     if (r >= BAND.OUTER_BULL) {
       var idx = wedgeIndexAt(dx, dy);
       var w = WEDGES[idx];
@@ -102,15 +96,15 @@ window.DelayDarioLounge = (function () {
     }
     if (r >= BAND.BULL) {
       return {
-        inBoard: true, band: 'outer bull', name: 'Outer bull', wedge: -1,
+        inBoard: true, band: 'outer bull', name: 'Frontier Pass', wedge: -1,
         wedgeValue: OUTER_BULL_VALUE, multiplier: 1, value: OUTER_BULL_VALUE,
-        text: 'Outer bull'
+        text: 'Frontier Pass'
       };
     }
     return {
-      inBoard: true, band: 'bull', name: 'Neutral bull', wedge: -1,
+      inBoard: true, band: 'bull', name: 'Man of the Year', wedge: -1,
       wedgeValue: BULL_VALUE, multiplier: 1, value: BULL_VALUE,
-      text: 'Neutral bull'
+      text: 'Man of the Year'
     };
   }
 
@@ -123,38 +117,7 @@ window.DelayDarioLounge = (function () {
   };
 
   /* ------------------------------------------------------------------ *
-   * Deterministic noise helpers — same board every load, so screenshots
-   * and tests are stable.
-   * ------------------------------------------------------------------ */
-  function rng(seed) {
-    var s = seed || 1;
-    return function () {
-      s = (s * 16807) % 2147483647;
-      return s / 2147483647;
-    };
-  }
-
-  function canvas2d(w, h) {
-    var c = document.createElement('canvas');
-    c.width = w; c.height = h;
-    return c;
-  }
-
-  function tex(THREE, canvas, opts) {
-    var t = new THREE.CanvasTexture(canvas);
-    opts = opts || {};
-    t.wrapS = opts.wrapS || THREE.ClampToEdgeWrapping;
-    t.wrapT = opts.wrapT || THREE.ClampToEdgeWrapping;
-    if (opts.repeat) t.repeat.set(opts.repeat[0], opts.repeat[1]);
-    if (THREE.SRGBColorSpace !== undefined) t.colorSpace = opts.data ? THREE.NoColorSpace : THREE.SRGBColorSpace;
-    t.anisotropy = opts.aniso || 4;
-    t.needsUpdate = true;
-    return t;
-  }
-
-  /* ------------------------------------------------------------------ *
-   * Deterministic noise helpers — same board every load, so screenshots
-   * and tests stay stable.
+   * Deterministic helpers
    * ------------------------------------------------------------------ */
   function rng(seed) {
     var s = seed || 1;
@@ -179,514 +142,463 @@ window.DelayDarioLounge = (function () {
     if (THREE.SRGBColorSpace !== undefined) {
       t.colorSpace = opts.linear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
     }
-    t.anisotropy = opts.aniso || 4;
+    t.anisotropy = opts.aniso || 8;
     t.needsUpdate = true;
     return t;
   }
 
-  /* Dark mahogany: cathedral grain, quarter-sawn figure, satin sheen. */
-  function mahoganyCanvas(seed, base, accent) {
-    var S = 1024;
+  /* Ramp a greyscale portrait into an obsidian→cyan duotone and lay a scan
+   * pattern over it, so the face reads as a cold instrument reading rather
+   * than a photograph. */
+  var DUOTONE = [
+    [0.00, 2, 4, 7],
+    [0.16, 4, 11, 16],
+    [0.30, 6, 22, 32],
+    [0.44, 9, 40, 56],
+    [0.58, 14, 70, 94],
+    [0.70, 24, 112, 142],
+    [0.81, 44, 158, 188],
+    [0.90, 92, 202, 226],
+    [0.96, 156, 232, 246],
+    [1.00, 214, 249, 255]
+  ];
+
+  function rampAt(l) {
+    var i = 0;
+    while (i < DUOTONE.length - 2 && l > DUOTONE[i + 1][0]) i++;
+    var a = DUOTONE[i], b = DUOTONE[i + 1];
+    var t = (l - a[0]) / (b[0] - a[0] || 1);
+    t = Math.max(0, Math.min(1, t));
+    return [a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t];
+  }
+
+  function duotoneScan(canvas, strength) {
+    var g = canvas.getContext('2d');
+    var w = canvas.width, h = canvas.height;
+    var img = g.getImageData(0, 0, w, h);
+    var d = img.data;
+    var k = strength === undefined ? 1 : strength;
+    var n = w * h;
+    var lum = new Float32Array(n);
+
+    for (var i = 0, p = 0; i < n; i++, p += 4) {
+      lum[i] = (0.2126 * d[p] + 0.7152 * d[p + 1] + 0.0722 * d[p + 2]) / 255;
+    }
+
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        var idx = y * w + x;
+        var p2 = idx * 4;
+        var L = Math.pow(lum[idx], 1.34);
+
+        /* cheap gradient: bright contours on the features make the portrait
+         * read as a scanned surface rather than a painted face */
+        var xm = x > 0 ? lum[idx - 1] : lum[idx];
+        var xp = x < w - 1 ? lum[idx + 1] : lum[idx];
+        var ym = y > 0 ? lum[idx - w] : lum[idx];
+        var yp = y < h - 1 ? lum[idx + w] : lum[idx];
+        var edge = Math.min(1, (Math.abs(xp - xm) + Math.abs(yp - ym)) * 3.4);
+
+        var rgb = rampAt(L);
+        var r0 = rgb[0] + edge * 92;
+        var g0 = rgb[1] + edge * 128;
+        var b0 = rgb[2] + edge * 132;
+
+        d[p2] = Math.min(255, r0) * k + d[p2] * (1 - k);
+        d[p2 + 1] = Math.min(255, g0) * k + d[p2 + 1] * (1 - k);
+        d[p2 + 2] = Math.min(255, b0) * k + d[p2 + 2] * (1 - k);
+        d[p2 + 3] = 255;
+      }
+    }
+
+    for (var sy = 0; sy < h; sy++) {
+      if (sy % 3 !== 0) continue;
+      var row = sy * w * 4;
+      for (var sx = 0; sx < w; sx++) {
+        var pp = row + sx * 4;
+        d[pp] *= 0.70; d[pp + 1] *= 0.78; d[pp + 2] *= 0.82;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    return canvas;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * The portrait
+   *
+   * A composed, dignified stylised likeness: short curly hair, rounded
+   * rectangular glasses, neutral expression. Drawn in greyscale, then ramped
+   * into duotone by duotoneScan. Explicitly a caricature, never a photograph,
+   * and never injured.
+   * ------------------------------------------------------------------ */
+  var FACE = {
+    S: 1024,
+    cx: 512,
+    top: 100,       // crown
+    chin: 800,
+    browY: 380,
+    eyeY: 414,
+    noseY: 548,
+    mouthY: 652,
+    earY: 470,
+    hairline: 186
+  };
+
+  function faceCanvas() {
+    var S = FACE.S, cx = FACE.cx;
     var c = canvas2d(S, S), g = c.getContext('2d');
-    var rand = rng(seed);
-    g.fillStyle = base;
+    g.fillStyle = '#000';
     g.fillRect(0, 0, S, S);
 
-    for (var b = 0; b < 26; b++) {
-      var x = rand() * S, w = 26 + rand() * 120;
-      var grad = g.createLinearGradient(x, 0, x + w, 0);
-      var a = 0.03 + rand() * 0.06;
-      grad.addColorStop(0, 'rgba(0,0,0,0)');
-      grad.addColorStop(0.5, 'rgba(0,0,0,' + a.toFixed(3) + ')');
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = grad;
-      g.fillRect(x - w / 2, 0, w, S);
+    function radial(x, y, r0, r1, inner, outer) {
+      var gr = g.createRadialGradient(x, y, r0, x, y, r1);
+      gr.addColorStop(0, inner);
+      gr.addColorStop(1, outer);
+      return gr;
     }
 
-    for (var i = 0; i < 340; i++) {
-      var sx = rand() * S;
-      var amp = 3 + rand() * 16;
-      var freq = 0.004 + rand() * 0.012;
-      var phase = rand() * TAU;
-      var light = rand() > 0.55;
-      g.strokeStyle = light
-        ? 'rgba(' + accent + ',' + (0.02 + rand() * 0.05).toFixed(3) + ')'
-        : 'rgba(24,12,6,' + (0.05 + rand() * 0.13).toFixed(3) + ')';
-      g.lineWidth = 0.6 + rand() * 2.4;
-      g.beginPath();
-      for (var y = 0; y <= S; y += 8) {
-        var px = sx + Math.sin(y * freq + phase) * amp + Math.sin(y * freq * 3.7) * amp * 0.22;
-        if (y === 0) g.moveTo(px, y); else g.lineTo(px, y);
-      }
-      g.stroke();
-    }
-
-    for (var k = 0; k < 5; k++) {
-      var kx = rand() * S, ky = rand() * S, kr = 6 + rand() * 16;
-      for (var ring = 0; ring < 7; ring++) {
-        g.strokeStyle = 'rgba(20,10,4,' + (0.22 - ring * 0.025).toFixed(3) + ')';
-        g.lineWidth = 1.4;
-        g.beginPath();
-        g.ellipse(kx, ky, kr + ring * 5, (kr + ring * 5) * 0.55, 0.4, 0, TAU);
-        g.stroke();
-      }
-    }
-
-    for (var p = 0; p < 9000; p++) {
-      g.fillStyle = rand() > 0.5 ? 'rgba(255,225,190,0.016)' : 'rgba(0,0,0,0.035)';
-      g.fillRect(rand() * S, rand() * S, 1.4, 1.4);
-    }
-    return c;
-  }
-
-  /* Pebbled aniline leather for the club chairs and banquette. */
-  function leatherCanvas(seed, base) {
-    var S = 512;
-    var c = canvas2d(S, S), g = c.getContext('2d');
-    var rand = rng(seed);
-    g.fillStyle = base;
-    g.fillRect(0, 0, S, S);
-    for (var i = 0; i < 5200; i++) {
-      g.beginPath();
-      g.arc(rand() * S, rand() * S, 1 + rand() * 2.6, 0, TAU);
-      g.fillStyle = rand() > 0.5 ? 'rgba(255,230,205,0.035)' : 'rgba(0,0,0,0.06)';
-      g.fill();
-    }
-    for (var d = 0; d < 180; d++) {
-      g.strokeStyle = 'rgba(0,0,0,0.07)';
-      g.lineWidth = 0.7;
-      g.beginPath();
-      var x0 = rand() * S, y0 = rand() * S;
-      g.moveTo(x0, y0);
-      g.lineTo(x0 + (rand() - 0.5) * 42, y0 + (rand() - 0.5) * 42);
-      g.stroke();
-    }
-    return c;
-  }
-
-  /* Woven wool rug with a deco medallion. */
-  function rugCanvas() {
-    var W = 1024, H = 680;
-    var c = canvas2d(W, H), g = c.getContext('2d');
-    var rand = rng(4471);
-    g.fillStyle = '#2a1e1b';
-    g.fillRect(0, 0, W, H);
-    g.fillStyle = '#3a2721';
-    g.fillRect(40, 40, W - 80, H - 80);
-
-    g.save();
-    g.translate(W / 2, H / 2);
-    for (var ring = 0; ring < 5; ring++) {
-      g.beginPath();
-      for (var a = 0; a <= 24; a++) {
-        var ang = (a / 24) * TAU;
-        var rr = (150 - ring * 26) * (1 + 0.16 * Math.cos(ang * 8));
-        var px = Math.cos(ang) * rr, py = Math.sin(ang) * rr * 0.62;
-        if (a === 0) g.moveTo(px, py); else g.lineTo(px, py);
-      }
-      g.closePath();
-      g.strokeStyle = ring % 2 ? 'rgba(196,160,96,0.5)' : 'rgba(122,64,50,0.7)';
-      g.lineWidth = ring % 2 ? 2 : 5;
-      g.stroke();
-    }
-    g.restore();
-
-    g.strokeStyle = 'rgba(196,160,96,0.55)';
-    g.lineWidth = 6;
-    g.strokeRect(58, 58, W - 116, H - 116);
-    g.strokeStyle = 'rgba(122,64,50,0.65)';
-    g.lineWidth = 2;
-    g.strokeRect(74, 74, W - 148, H - 148);
-
-    [[90, 90], [W - 90, 90], [90, H - 90], [W - 90, H - 90]].forEach(function (pt) {
-      g.save(); g.translate(pt[0], pt[1]);
-      for (var i = 0; i < 4; i++) {
-        g.rotate(Math.PI / 2);
-        g.beginPath();
-        g.moveTo(0, 0); g.lineTo(46, 0); g.lineTo(46, 12); g.lineTo(12, 12); g.lineTo(12, 46);
-        g.closePath();
-        g.fillStyle = 'rgba(196,160,96,0.34)';
-        g.fill();
-      }
-      g.restore();
-    });
-
-    for (var i2 = 0; i2 < 42000; i2++) {
-      g.fillStyle = rand() > 0.5 ? 'rgba(255,240,214,0.03)' : 'rgba(0,0,0,0.06)';
-      g.fillRect(rand() * W, rand() * H, 1.5, 1.5);
-    }
-    return c;
-  }
-
-  /* Night skyline behind the rain-streaked glass. */
-  function skylineCanvas() {
-    var W = 1434, H = 716;
-    var c = canvas2d(W, H), g = c.getContext('2d');
-    var rand = rng(90210);
-
-    var sky = g.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, '#070a12');
-    sky.addColorStop(0.45, '#0d1526');
-    sky.addColorStop(0.72, '#1d2436');
-    sky.addColorStop(1, '#2a2530');
-    g.fillStyle = sky;
-    g.fillRect(0, 0, W, H);
-
-    var haze = g.createRadialGradient(W * 0.62, H * 0.86, 20, W * 0.62, H * 0.86, W * 0.55);
-    haze.addColorStop(0, 'rgba(255,168,92,0.28)');
-    haze.addColorStop(0.4, 'rgba(180,110,70,0.1)');
-    haze.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = haze;
-    g.fillRect(0, 0, W, H);
-
-    var layers = [
-      { n: 30, hMin: 0.1, hMax: 0.34, fill: '#111722', lit: 0.05, wMin: 26, wMax: 70 },
-      { n: 24, hMin: 0.16, hMax: 0.5, fill: '#0b1018', lit: 0.12, wMin: 30, wMax: 86 },
-      { n: 16, hMin: 0.24, hMax: 0.72, fill: '#05080e', lit: 0.2, wMin: 40, wMax: 104 }
-    ];
-    layers.forEach(function (L, li) {
-      for (var i = 0; i < L.n; i++) {
-        var w = L.wMin + rand() * (L.wMax - L.wMin);
-        var x = rand() * (W + 120) - 60;
-        var h = H * (L.hMin + rand() * (L.hMax - L.hMin));
-        var y = H * 0.99 - h;
-        g.fillStyle = L.fill;
-        g.fillRect(x, y, w, h);
-        if (rand() > 0.7) g.fillRect(x + w * 0.35, y - 14 - rand() * 22, w * 0.3, 40);
-        if (rand() > 0.85) {
-          g.fillStyle = '#05080e';
-          g.fillRect(x + w * 0.5 - 1.5, y - 40 - rand() * 40, 3, 60);
-        }
-        var cols = Math.max(2, Math.floor(w / 13));
-        var rows = Math.max(3, Math.floor(h / 17));
-        for (var cx = 0; cx < cols; cx++) {
-          for (var cy = 0; cy < rows; cy++) {
-            if (rand() > L.lit) continue;
-            g.fillStyle = rand() > 0.78
-              ? 'rgba(150,205,255,' + (0.35 + rand() * 0.5).toFixed(2) + ')'
-              : 'rgba(255,' + (190 + Math.floor(rand() * 45)) + ',' + (120 + Math.floor(rand() * 60)) + ',' +
-                (0.32 + rand() * 0.55).toFixed(2) + ')';
-            g.fillRect(x + 4 + cx * (w - 8) / cols, y + 6 + cy * (h - 10) / rows, 4.5, 4.5);
-          }
-        }
-      }
-      if (li < 2) {
-        g.fillStyle = 'rgba(120,140,180,0.05)';
-        g.fillRect(0, 0, W, H);
-      }
-    });
-
-    for (var b = 0; b < 14; b++) {
-      var bx = rand() * W, by = H * (0.18 + rand() * 0.34);
-      var gr = g.createRadialGradient(bx, by, 0, bx, by, 9);
-      gr.addColorStop(0, 'rgba(255,90,80,0.95)');
-      gr.addColorStop(1, 'rgba(255,90,80,0)');
-      g.fillStyle = gr;
-      g.beginPath(); g.arc(bx, by, 9, 0, TAU); g.fill();
-    }
-    return c;
-  }
-
-  /* Rain: a transparent sheet of streaks and beaded droplets. */
-  function rainCanvas() {
-    var W = 512, H = 1024;
-    var c = canvas2d(W, H), g = c.getContext('2d');
-    var rand = rng(3311);
-    g.clearRect(0, 0, W, H);
-
-    for (var i = 0; i < 460; i++) {
-      var x = rand() * W;
-      var len = 12 + rand() * 120;
-      var y = rand() * H;
-      var alpha = 0.05 + rand() * 0.22;
-      var grad = g.createLinearGradient(x, y, x, y + len);
-      grad.addColorStop(0, 'rgba(214,232,255,0)');
-      grad.addColorStop(0.45, 'rgba(214,232,255,' + alpha.toFixed(3) + ')');
-      grad.addColorStop(1, 'rgba(214,232,255,0)');
-      g.strokeStyle = grad;
-      g.lineWidth = 0.7 + rand() * 1.7;
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x + (rand() - 0.5) * 5, y + len);
-      g.stroke();
-    }
-
-    for (var d = 0; d < 620; d++) {
-      var dx = rand() * W, dy = rand() * H, dr = 0.9 + rand() * 3.1;
-      var dg = g.createRadialGradient(dx - dr * 0.3, dy - dr * 0.3, 0, dx, dy, dr);
-      dg.addColorStop(0, 'rgba(235,245,255,' + (0.3 + rand() * 0.4).toFixed(2) + ')');
-      dg.addColorStop(0.7, 'rgba(180,205,235,' + (0.12 + rand() * 0.2).toFixed(2) + ')');
-      dg.addColorStop(1, 'rgba(160,190,225,0)');
-      g.fillStyle = dg;
-      g.beginPath(); g.arc(dx, dy, dr, 0, TAU); g.fill();
-    }
-    return c;
-  }
-
-  /* Equirectangular probe: small and cheap, but enough for real brass,
-   * glass and lacquer reflections. */
-  function envCanvas() {
-    var W = 1024, H = 512;
-    var c = canvas2d(W, H), g = c.getContext('2d');
-
-    var base = g.createLinearGradient(0, 0, 0, H);
-    base.addColorStop(0, '#120d09');
-    base.addColorStop(0.42, '#241a13');
-    base.addColorStop(0.52, '#2e2118');
-    base.addColorStop(0.74, '#170f0a');
-    base.addColorStop(1, '#0a0706');
-    g.fillStyle = base;
-    g.fillRect(0, 0, W, H);
-
-    [[0.18, 0.2, 150], [0.5, 0.12, 200], [0.82, 0.22, 130]].forEach(function (p) {
-      var gr = g.createRadialGradient(p[0] * W, p[1] * H, 4, p[0] * W, p[1] * H, p[2]);
-      gr.addColorStop(0, 'rgba(255,214,150,0.95)');
-      gr.addColorStop(0.35, 'rgba(255,176,96,0.35)');
-      gr.addColorStop(1, 'rgba(255,150,70,0)');
-      g.fillStyle = gr;
-      g.fillRect(0, 0, W, H);
-    });
-
-    var cool = g.createLinearGradient(0.62 * W, 0, 0.98 * W, 0);
-    cool.addColorStop(0, 'rgba(60,90,140,0)');
-    cool.addColorStop(0.5, 'rgba(78,118,178,0.55)');
-    cool.addColorStop(1, 'rgba(52,78,120,0)');
-    g.fillStyle = cool;
-    g.fillRect(0.62 * W, 0.18 * H, 0.36 * W, 0.44 * H);
-
-    var rand = rng(6180);
-    for (var i = 0; i < 90; i++) {
-      g.fillStyle = 'rgba(255,196,128,' + (0.15 + rand() * 0.4).toFixed(2) + ')';
-      g.fillRect((0.63 + rand() * 0.34) * W, (0.3 + rand() * 0.3) * H, 2, 2);
-    }
-    return c;
-  }
-
-  /* The framed plaque: a drawn caricature, deliberately not a photograph. */
-  function portraitCanvas() {
-    var W = 760, H = 950;
-    var c = canvas2d(W, H), g = c.getContext('2d');
-
-    g.fillStyle = '#1d1712';
-    g.fillRect(0, 0, W, H);
-    var glow = g.createRadialGradient(W * 0.5, H * 0.42, 30, W * 0.5, H * 0.5, W * 0.78);
-    glow.addColorStop(0, '#3b2f22');
-    glow.addColorStop(0.55, '#241c15');
-    glow.addColorStop(1, '#140f0b');
-    g.fillStyle = glow;
-    g.fillRect(0, 0, W, H);
-
-    g.save();
-    g.strokeStyle = 'rgba(214,184,120,0.07)';
-    g.lineWidth = 1;
-    for (var hx = -H; hx < W; hx += 7) {
-      g.beginPath(); g.moveTo(hx, 0); g.lineTo(hx + H, H); g.stroke();
-    }
-    g.restore();
-
-    var cx = W * 0.5, cy = H * 0.44;
-
-    // laurel of circuit traces — a nod to the subject, explicitly not a target
-    g.save();
-    g.translate(cx, cy);
-    g.strokeStyle = 'rgba(214,184,120,0.4)';
-    g.lineWidth = 2.2;
-    for (var side = -1; side <= 1; side += 2) {
-      g.beginPath();
-      g.arc(0, 0, 232, side > 0 ? -1.15 : Math.PI + 1.15, side > 0 ? 1.25 : Math.PI - 1.25, false);
-      g.stroke();
-      for (var i = 0; i < 11; i++) {
-        var t = -1.05 + i * 0.215;
-        var px = Math.cos(t) * 232 * side, py = Math.sin(t) * 232;
-        g.beginPath(); g.moveTo(px, py); g.lineTo(px * 0.86, py * 0.86); g.stroke();
-        g.beginPath(); g.arc(px * 0.9, py * 0.9, 3.2, 0, TAU);
-        g.fillStyle = 'rgba(214,184,120,0.62)'; g.fill();
-      }
-    }
-    g.restore();
-
-    // suit: flat graphic shapes so the whole plaque reads as drawn
-    g.fillStyle = '#12100e';
+    /* --- shoulders and jacket ------------------------------------- */
+    var jacket = g.createLinearGradient(0, 840, 0, S);
+    jacket.addColorStop(0, '#2e2e2e');
+    jacket.addColorStop(1, '#141414');
+    g.fillStyle = jacket;
     g.beginPath();
-    g.moveTo(cx - 210, H * 0.80);
-    g.quadraticCurveTo(cx - 160, H * 0.60, cx - 58, H * 0.575);
-    g.lineTo(cx + 58, H * 0.575);
-    g.quadraticCurveTo(cx + 160, H * 0.60, cx + 210, H * 0.80);
+    g.moveTo(cx - 470, S);
+    g.bezierCurveTo(cx - 430, 900, cx - 260, 855, cx - 120, 838);
+    g.lineTo(cx + 120, 838);
+    g.bezierCurveTo(cx + 260, 855, cx + 430, 900, cx + 470, S);
     g.closePath();
     g.fill();
 
-    g.fillStyle = '#cdbfa6';
+    // shirt collar
+    g.fillStyle = '#d8d8d8';
     g.beginPath();
-    g.moveTo(cx - 46, H * 0.578); g.lineTo(cx, H * 0.70); g.lineTo(cx + 46, H * 0.578);
-    g.closePath(); g.fill();
+    g.moveTo(cx - 104, 840);
+    g.lineTo(cx, 968);
+    g.lineTo(cx + 104, 840);
+    g.closePath();
+    g.fill();
 
-    g.strokeStyle = 'rgba(214,184,120,0.35)';
-    g.lineWidth = 2.4;
-    g.beginPath(); g.moveTo(cx - 58, H * 0.582); g.lineTo(cx - 12, H * 0.72); g.stroke();
-    g.beginPath(); g.moveTo(cx + 58, H * 0.582); g.lineTo(cx + 12, H * 0.72); g.stroke();
+    // lapels
+    g.strokeStyle = 'rgba(180,180,180,0.30)';
+    g.lineWidth = 4;
+    g.beginPath(); g.moveTo(cx - 122, 842); g.lineTo(cx - 26, 986); g.stroke();
+    g.beginPath(); g.moveTo(cx + 122, 842); g.lineTo(cx + 26, 986); g.stroke();
 
-    g.fillStyle = '#a8876a';
-    g.fillRect(cx - 27, H * 0.495, 54, H * 0.09);
+    /* --- neck ------------------------------------------------------ */
+    g.fillStyle = '#8f8f8f';
+    g.beginPath();
+    g.moveTo(cx - 108, 742);
+    g.lineTo(cx - 96, 856);
+    g.lineTo(cx + 96, 856);
+    g.lineTo(cx + 108, 742);
+    g.closePath();
+    g.fill();
+    g.fillStyle = radial(cx, 790, 20, 150, 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0)');
+    g.fillRect(cx - 120, 740, 240, 120);
 
-    g.fillStyle = '#b8977a';
-    g.beginPath(); g.ellipse(cx, cy, 74, 92, 0, 0, TAU); g.fill();
-    g.fillStyle = 'rgba(60,38,24,0.35)';
-    g.beginPath(); g.ellipse(cx + 16, cy + 24, 52, 66, 0.12, 0, TAU); g.fill();
+    /* --- head silhouette ------------------------------------------- */
+    g.fillStyle = '#cfcfcf';
+    g.beginPath();
+    g.moveTo(cx, 108);
+    g.bezierCurveTo(cx + 150, 108, cx + 236, 210, cx + 244, 388);
+    g.bezierCurveTo(cx + 250, 520, cx + 226, 664, cx + 132, 754);
+    g.bezierCurveTo(cx + 86, 796, cx + 36, 806, cx, 806);
+    g.bezierCurveTo(cx - 36, 806, cx - 86, 796, cx - 132, 754);
+    g.bezierCurveTo(cx - 226, 664, cx - 250, 520, cx - 244, 388);
+    g.bezierCurveTo(cx - 236, 210, cx - 150, 108, cx, 108);
+    g.closePath();
+    g.fill();
 
-    g.fillStyle = '#33241a';
-    g.beginPath(); g.ellipse(cx, cy - 62, 78, 46, 0, Math.PI, TAU); g.fill();
-    g.beginPath(); g.ellipse(cx - 66, cy - 26, 18, 34, -0.2, 0, TAU); g.fill();
-    g.beginPath(); g.ellipse(cx + 66, cy - 26, 18, 34, 0.2, 0, TAU); g.fill();
+    /* --- modelling: light from upper left, cold rim on the right --- */
+    g.fillStyle = radial(cx - 70, 300, 30, 300, 'rgba(255,255,255,0.22)', 'rgba(255,255,255,0)');
+    g.fillRect(0, 0, S, S);
+    // temple + cheek shadow (right)
+    g.fillStyle = radial(cx + 210, 470, 20, 190, 'rgba(0,0,0,0.40)', 'rgba(0,0,0,0)');
+    g.fillRect(0, 0, S, S);
+    // temple + cheek shadow (left)
+    g.fillStyle = radial(cx - 216, 470, 20, 170, 'rgba(0,0,0,0.34)', 'rgba(0,0,0,0)');
+    g.fillRect(0, 0, S, S);
+    // under-eye hollows
+    g.fillStyle = radial(cx - 118, 470, 6, 78, 'rgba(0,0,0,0.32)', 'rgba(0,0,0,0)');
+    g.fillRect(0, 0, S, S);
+    g.fillStyle = radial(cx + 118, 470, 6, 78, 'rgba(0,0,0,0.32)', 'rgba(0,0,0,0)');
+    g.fillRect(0, 0, S, S);
+    // jaw + chin
+    g.fillStyle = radial(cx, 760, 20, 170, 'rgba(0,0,0,0.34)', 'rgba(0,0,0,0)');
+    g.fillRect(0, 0, S, S);
+    // forehead
+    g.fillStyle = radial(cx - 20, 250, 20, 190, 'rgba(255,255,255,0.16)', 'rgba(255,255,255,0)');
+    g.fillRect(0, 0, S, S);
 
-    g.strokeStyle = '#2a2018';
-    g.lineWidth = 5;
-    g.beginPath(); g.arc(cx - 33, cy - 6, 27, 0, TAU); g.stroke();
-    g.beginPath(); g.arc(cx + 33, cy - 6, 27, 0, TAU); g.stroke();
-    g.beginPath(); g.moveTo(cx - 6, cy - 6); g.lineTo(cx + 6, cy - 6); g.stroke();
-    g.beginPath(); g.moveTo(cx - 60, cy - 10); g.lineTo(cx - 76, cy - 16); g.stroke();
-    g.beginPath(); g.moveTo(cx + 60, cy - 10); g.lineTo(cx + 76, cy - 16); g.stroke();
-
-    g.fillStyle = 'rgba(255,240,205,0.16)';
-    g.beginPath(); g.arc(cx - 26, cy - 14, 11, 0, TAU); g.fill();
-    g.beginPath(); g.arc(cx + 40, cy - 14, 11, 0, TAU); g.fill();
-
-    g.fillStyle = '#1a1310';
-    g.beginPath(); g.arc(cx - 33, cy - 5, 3.6, 0, TAU); g.fill();
-    g.beginPath(); g.arc(cx + 33, cy - 5, 3.6, 0, TAU); g.fill();
-
-    g.strokeStyle = 'rgba(40,26,16,0.8)';
-    g.lineWidth = 3;
-    g.beginPath(); g.moveTo(cx - 52, cy - 34); g.lineTo(cx - 16, cy - 38); g.stroke();
-    g.beginPath(); g.moveTo(cx + 16, cy - 38); g.lineTo(cx + 52, cy - 34); g.stroke();
-    g.beginPath(); g.moveTo(cx - 17, cy + 42); g.quadraticCurveTo(cx, cy + 50, cx + 17, cy + 42); g.stroke();
-
-    g.textAlign = 'center';
-    g.fillStyle = '#e8cfa0';
-    g.font = 'bold 34px Georgia, serif';
-    g.fillText('PERSON OF THE YEAR', cx, 60);
-    g.fillStyle = 'rgba(232,207,160,0.72)';
-    g.font = '20px Georgia, serif';
-    g.fillText('DECEMBER 10, 2026', cx, 88);
-
-    g.fillStyle = '#f0dcb4';
-    g.font = 'bold 42px Georgia, serif';
-    g.fillText('DARIO AMODEI', cx, H - 74);
-    g.fillStyle = 'rgba(214,184,120,0.66)';
-    g.font = 'italic 19px Georgia, serif';
-    g.fillText('drawn caricature · not a photograph', cx, H - 42);
-    g.fillStyle = 'rgba(214,184,120,0.45)';
-    g.font = 'bold 15px system-ui, sans-serif';
-    g.fillText('SATIRICAL ILLUSTRATION', cx, H - 16);
-
-    return c;
-  }
-
-  /* Brass-framed card listing the twelve wedges, hung beside the board. */
-  function legendCanvas() {
-    var W = 620, H = 900;
-    var c = canvas2d(W, H), g = c.getContext('2d');
-    g.fillStyle = '#16110d';
-    g.fillRect(0, 0, W, H);
-    g.strokeStyle = 'rgba(214,184,120,0.5)';
-    g.lineWidth = 3;
-    g.strokeRect(18, 18, W - 36, H - 36);
-
-    g.textAlign = 'center';
-    g.fillStyle = '#e8cfa0';
-    g.font = 'bold 30px Georgia, serif';
-    g.fillText('THE BOARD', W / 2, 68);
-    g.fillStyle = 'rgba(214,184,120,0.6)';
-    g.font = 'bold 14px system-ui, sans-serif';
-    g.fillText('OPEN FRONTIER GREEN · GATEKEEPING OXBLOOD', W / 2, 96);
-
-    var y = 150;
-    WEDGES.forEach(function (w) {
-      var good = w.sign > 0;
-      g.fillStyle = good ? '#2f3f33' : '#6d2f27';
-      g.fillRect(50, y - 15, 20, 20);
-      g.strokeStyle = 'rgba(214,184,120,0.4)';
-      g.lineWidth = 1.4;
-      g.strokeRect(50, y - 15, 20, 20);
-
-      g.textAlign = 'left';
-      g.fillStyle = '#efe3cd';
-      g.font = '21px Georgia, serif';
-      g.fillText(w.name, 86, y);
-
-      g.textAlign = 'right';
-      g.fillStyle = good ? '#a8d7b1' : '#f0a08f';
-      g.font = 'bold 21px system-ui, sans-serif';
-      g.fillText((good ? '+' : '') + w.value, W - 52, y);
-
-      g.strokeStyle = 'rgba(214,184,120,0.13)';
-      g.lineWidth = 1;
-      g.beginPath(); g.moveTo(50, y + 16); g.lineTo(W - 50, y + 16); g.stroke();
-      y += 56;
+    /* --- ears ------------------------------------------------------ */
+    [-1, 1].forEach(function (s) {
+      g.fillStyle = '#c4c4c4';
+      g.beginPath();
+      g.ellipse(cx + s * 240, FACE.earY, 30, 62, s * 0.12, 0, TAU);
+      g.fill();
+      g.strokeStyle = 'rgba(0,0,0,0.42)';
+      g.lineWidth = 5;
+      g.beginPath();
+      g.ellipse(cx + s * 240, FACE.earY, 15, 36, s * 0.12, 0, TAU);
+      g.stroke();
     });
 
-    g.textAlign = 'center';
-    g.fillStyle = 'rgba(214,184,120,0.55)';
-    g.font = 'bold 14px system-ui, sans-serif';
-    g.fillText('GOLD TREBLE RING ×3 · DOUBLE RING ×2', W / 2, H - 40);
+    /* --- hair: short, dense, curly -------------------------------- */
+    g.fillStyle = '#2b2b2b';
+    g.beginPath();
+    g.moveTo(cx - 252, 452);
+    g.bezierCurveTo(cx - 266, 246, cx - 172, 88, cx, 88);
+    g.bezierCurveTo(cx + 172, 88, cx + 266, 246, cx + 252, 452);
+    g.bezierCurveTo(cx + 244, 332, cx + 186, 244, cx + 116, 216);
+    g.bezierCurveTo(cx + 58, 196, cx - 58, 196, cx - 116, 216);
+    g.bezierCurveTo(cx - 186, 244, cx - 244, 332, cx - 252, 452);
+    g.closePath();
+    g.fill();
+
+    // sideburns
+    [-1, 1].forEach(function (s) {
+      g.fillStyle = '#2f2f2f';
+      g.beginPath();
+      g.moveTo(cx + s * 232, 300);
+      g.bezierCurveTo(cx + s * 248, 340, cx + s * 248, 380, cx + s * 236, 402);
+      g.lineTo(cx + s * 216, 396);
+      g.bezierCurveTo(cx + s * 226, 366, cx + s * 224, 330, cx + s * 212, 300);
+      g.closePath();
+      g.fill();
+    });
+
+    // curl clusters over the mass
+    var curls = rng(77123);
+    for (var ci = 0; ci < 150; ci++) {
+      var ang = Math.PI * (1.06 + curls() * 0.88);
+      var rad = 150 + curls() * 105;
+      var hx = cx + Math.cos(ang) * rad * 1.0;
+      var hy = 300 + Math.sin(ang) * rad * 0.96;
+      if (hy > 430) continue;
+      var tone = 26 + Math.floor(curls() * 46);
+      g.fillStyle = 'rgba(' + tone + ',' + (tone + 2) + ',' + (tone + 6) + ',0.85)';
+      g.beginPath();
+      g.arc(hx, hy, 9 + curls() * 15, 0, TAU);
+      g.fill();
+    }
+
+    /* --- brows ----------------------------------------------------- */
+    g.strokeStyle = '#232323';
+    g.lineWidth = 16;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(cx - 178, 372);
+    g.quadraticCurveTo(cx - 122, 344, cx - 58, 364);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(cx + 58, 364);
+    g.quadraticCurveTo(cx + 122, 344, cx + 178, 372);
+    g.stroke();
+
+    /* --- eyes ------------------------------------------------------ */
+    [-1, 1].forEach(function (s) {
+      var ex = cx + s * 118;
+      g.fillStyle = '#ececec';
+      g.beginPath();
+      g.ellipse(ex, 406, 42, 21, 0, 0, TAU);
+      g.fill();
+      g.fillStyle = '#2c2c2c';
+      g.beginPath(); g.arc(ex, 406, 14, 0, TAU); g.fill();
+      g.fillStyle = '#080808';
+      g.beginPath(); g.arc(ex, 406, 6.5, 0, TAU); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.9)';
+      g.beginPath(); g.arc(ex - 5, 400, 4, 0, TAU); g.fill();
+      g.strokeStyle = 'rgba(18,18,18,0.85)';
+      g.lineWidth = 5;
+      g.beginPath();
+      g.ellipse(ex, 406, 42, 21, 0, Math.PI * 1.06, Math.PI * 1.94);
+      g.stroke();
+    });
+
+    /* --- glasses: rounded rectangles, the most recognisable cue ----- */
+    function roundRect(x, y, w, h, r) {
+      g.beginPath();
+      g.moveTo(x + r, y);
+      g.lineTo(x + w - r, y);
+      g.quadraticCurveTo(x + w, y, x + w, y + r);
+      g.lineTo(x + w, y + h - r);
+      g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      g.lineTo(x + r, y + h);
+      g.quadraticCurveTo(x, y + h, x, y + h - r);
+      g.lineTo(x, y + r);
+      g.quadraticCurveTo(x, y, x + r, y);
+      g.closePath();
+    }
+    g.fillStyle = 'rgba(140,170,188,0.13)';
+    roundRect(cx - 200, 350, 164, 108, 30); g.fill();
+    roundRect(cx + 36, 350, 164, 108, 30); g.fill();
+    g.strokeStyle = '#181818';
+    g.lineWidth = 12;
+    roundRect(cx - 200, 350, 164, 108, 30); g.stroke();
+    roundRect(cx + 36, 350, 164, 108, 30); g.stroke();
+    g.lineWidth = 10;
+    g.beginPath(); g.moveTo(cx - 38, 392); g.quadraticCurveTo(cx, 378, cx + 38, 392); g.stroke();
+    g.beginPath(); g.moveTo(cx - 198, 392); g.lineTo(cx - 240, 386); g.stroke();
+    g.beginPath(); g.moveTo(cx + 198, 392); g.lineTo(cx + 240, 386); g.stroke();
+    // lens glint
+    g.fillStyle = 'rgba(255,255,255,0.16)';
+    g.beginPath(); g.ellipse(cx - 158, 380, 34, 16, -0.5, 0, TAU); g.fill();
+    g.beginPath(); g.ellipse(cx + 78, 380, 34, 16, -0.5, 0, TAU); g.fill();
+
+    /* --- nose ------------------------------------------------------ */
+    g.fillStyle = radial(cx + 18, 470, 4, 92, 'rgba(0,0,0,0.30)', 'rgba(0,0,0,0)');
+    g.fillRect(0, 0, S, S);
+    g.fillStyle = radial(cx - 16, 522, 2, 48, 'rgba(255,255,255,0.20)', 'rgba(255,255,255,0)');
+    g.fillRect(0, 0, S, S);
+    g.fillStyle = 'rgba(0,0,0,0.26)';
+    g.beginPath(); g.ellipse(cx - 48, 552, 22, 15, 0, 0, TAU); g.fill();
+    g.beginPath(); g.ellipse(cx + 48, 552, 22, 15, 0, 0, TAU); g.fill();
+    g.fillStyle = 'rgba(0,0,0,0.62)';
+    g.beginPath(); g.ellipse(cx - 36, 558, 10, 6, 0, 0, TAU); g.fill();
+    g.beginPath(); g.ellipse(cx + 36, 558, 10, 6, 0, 0, TAU); g.fill();
+
+    /* --- mouth: closed, level, composed ---------------------------- */
+    g.strokeStyle = 'rgba(26,26,26,0.80)';
+    g.lineWidth = 7;
+    g.lineCap = 'round';
+    g.beginPath(); g.moveTo(cx - 76, 652); g.quadraticCurveTo(cx, 646, cx + 76, 652); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,0.13)';
+    g.lineWidth = 8;
+    g.beginPath(); g.moveTo(cx - 54, 668); g.quadraticCurveTo(cx, 674, cx + 54, 668); g.stroke();
+    g.fillStyle = 'rgba(0,0,0,0.16)';
+    g.beginPath(); g.ellipse(cx, 618, 15, 9, 0, 0, TAU); g.fill();
+
+    /* --- stubble --------------------------------------------------- */
+    var stub = rng(31415);
+    for (var si = 0; si < 3000; si++) {
+      var ux = (stub() - 0.5) * 400;
+      var uy = 600 + stub() * 190;
+      if ((ux * ux) / (190 * 190) + ((uy - 700) * (uy - 700)) / (120 * 120) > 1) continue;
+      g.fillStyle = 'rgba(0,0,0,' + (0.05 + stub() * 0.10).toFixed(3) + ')';
+      g.fillRect(cx + ux, uy, 1.6, 1.6);
+    }
+
     return c;
   }
 
-  /* Sisal scoring face. The canvas square is the board's bounding box, so
-   * radiusFraction * (S/2) maps exactly onto the geometry's radius. */
+  /* ------------------------------------------------------------------ *
+   * The board face: portrait + targeting overlay + policy ring
+   * ------------------------------------------------------------------ */
   function boardFaceCanvas(S) {
     var c = canvas2d(S, S), g = c.getContext('2d');
     var C = S / 2, Rp = C;
-    var rand = rng(80531);
 
-    g.fillStyle = '#0d0c0a';
+    g.fillStyle = '#04070a';
     g.fillRect(0, 0, S, S);
 
+    /* the face, scaled to sit inside the policy ring and duotoned */
+    var face = duotoneScan(faceCanvas());
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    var fs = S * 0.92, fo = (S - fs) / 2;
+    g.drawImage(face, fo, fo - S * 0.01, fs, fs);
+
+    /* red threat-light raking across the frame */
+    var rake = g.createLinearGradient(0, 0, S, S * 0.62);
+    rake.addColorStop(0, 'rgba(255,40,60,0)');
+    rake.addColorStop(0.62, 'rgba(255,40,60,0)');
+    rake.addColorStop(0.86, 'rgba(255,38,58,0.18)');
+    rake.addColorStop(1, 'rgba(255,38,58,0.02)');
+    g.fillStyle = rake;
+    g.fillRect(0, 0, S, S);
+
+    /* --- band tints -------------------------------------------------- */
     function bandArc(i, innerF, outerF, fill) {
       var a0 = -Math.PI / 2 + i * STEP;
-      var a1 = a0 + STEP;
       g.beginPath();
-      g.arc(C, C, outerF * Rp, a0, a1);
-      g.arc(C, C, innerF * Rp, a1, a0, true);
+      g.arc(C, C, outerF * Rp, a0, a0 + STEP);
+      g.arc(C, C, innerF * Rp, a0 + STEP, a0, true);
       g.closePath();
       g.fillStyle = fill;
       g.fill();
     }
 
-    var POS = ['#2f4034', '#28362c'];
-    var NEG = ['#71302a', '#5f2822'];
-    var TRB = ['#8b7140', '#7c6538'];
+    /* a darker ring bed outside the face so the policy band reads as a band */
+    g.save();
+    g.beginPath();
+    g.arc(C, C, Rp, 0, TAU);
+    g.arc(C, C, BAND.TREBLE_IN * Rp, 0, TAU, true);
+    g.fillStyle = 'rgba(4,10,16,0.42)';
+    g.fill();
+    g.restore();
 
     for (var i = 0; i < WEDGES.length; i++) {
       var good = WEDGES[i].sign > 0;
-      var single = good ? POS[i % 2] : NEG[i % 2];
-      var gold = TRB[i % 2];
-      bandArc(i, BAND.OUTER_BULL, BAND.TREBLE_IN, single);
-      bandArc(i, BAND.TREBLE_IN, BAND.TREBLE_OUT, gold);
-      bandArc(i, BAND.TREBLE_OUT, BAND.DOUBLE_IN, single);
-      bandArc(i, BAND.DOUBLE_IN, BAND.DOUBLE_OUT, gold);
+      var tint = good ? 'rgba(80,226,255,' : 'rgba(255,44,64,';
+      bandArc(i, BAND.OUTER_BULL, BAND.TREBLE_IN, tint + '0.045)');
+      bandArc(i, BAND.TREBLE_IN, BAND.TREBLE_OUT, tint + '0.20)');
+      bandArc(i, BAND.TREBLE_OUT, BAND.DOUBLE_IN, tint + '0.15)');
+      bandArc(i, BAND.DOUBLE_IN, BAND.DOUBLE_OUT, tint + '0.28)');
     }
 
-    g.beginPath(); g.arc(C, C, BAND.OUTER_BULL * Rp, 0, TAU);
-    g.fillStyle = '#2f4034'; g.fill();
-    g.beginPath(); g.arc(C, C, BAND.BULL * Rp, 0, TAU);
-    g.fillStyle = '#8e3a30'; g.fill();
-
-    for (var f = 0; f < 34000; f++) {
-      var ang = rand() * TAU;
-      var rad = Math.sqrt(rand()) * Rp;
-      g.fillStyle = rand() > 0.5 ? 'rgba(255,248,225,0.05)' : 'rgba(0,0,0,0.075)';
-      g.fillRect(C + Math.cos(ang) * rad, C + Math.sin(ang) * rad, 1.4, 2.2);
-    }
-    for (var w = 0; w < 150; w++) {
-      g.strokeStyle = 'rgba(0,0,0,0.045)';
-      g.lineWidth = 1;
+    /* --- radar rings + crosshair ------------------------------------ */
+    g.strokeStyle = 'rgba(120,232,255,0.10)';
+    g.lineWidth = 1.6;
+    for (var rr = 0.18; rr < 1.0; rr += 0.082) {
       g.beginPath();
-      g.arc(C, C, (w / 150) * Rp, 0, TAU);
+      g.arc(C, C, rr * Rp, 0, TAU);
       g.stroke();
     }
 
-    WEDGES.forEach(function (wd, i2) {
-      var a = angleOfWedge(i2);
+    g.strokeStyle = 'rgba(150,240,255,0.24)';
+    g.lineWidth = 2.4;
+    [0, Math.PI / 2, Math.PI, Math.PI * 1.5].forEach(function (a) {
+      g.beginPath();
+      g.moveTo(C + Math.cos(a) * BAND.OUTER_BULL * Rp * 1.05, C + Math.sin(a) * BAND.OUTER_BULL * Rp * 1.05);
+      g.lineTo(C + Math.cos(a) * Rp * 0.995, C + Math.sin(a) * Rp * 0.995);
+      g.stroke();
+    });
+
+    /* --- wedge dividers --------------------------------------------- */
+    for (var s = 0; s < WEDGES.length; s++) {
+      var ang = -Math.PI / 2 + s * STEP;
+      g.strokeStyle = 'rgba(190,245,255,0.30)';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(C + Math.cos(ang) * BAND.OUTER_BULL * Rp, C + Math.sin(ang) * BAND.OUTER_BULL * Rp);
+      g.lineTo(C + Math.cos(ang) * Rp, C + Math.sin(ang) * Rp);
+      g.stroke();
+    }
+
+    /* --- ring wires (painted; real geometry sits on top) ------------ */
+    [[BAND.DOUBLE_OUT, 'rgba(190,245,255,0.55)'], [BAND.DOUBLE_IN, 'rgba(190,245,255,0.35)'],
+     [BAND.TREBLE_OUT, 'rgba(190,245,255,0.35)'], [BAND.TREBLE_IN, 'rgba(190,245,255,0.35)'],
+     [BAND.OUTER_BULL, 'rgba(255,60,80,0.75)'], [BAND.BULL, 'rgba(255,60,80,0.9)']
+    ].forEach(function (ring) {
+      g.strokeStyle = ring[1];
+      g.lineWidth = 3;
+      g.beginPath();
+      g.arc(C, C, ring[0] * Rp, 0, TAU);
+      g.stroke();
+    });
+
+    /* --- bull: the crown sigil on the brow -------------------------- */
+    g.fillStyle = 'rgba(255,44,64,0.18)';
+    g.beginPath(); g.arc(C, C, BAND.BULL * Rp * 2.1, 0, TAU); g.fill();
+    g.fillStyle = 'rgba(255,70,90,0.95)';
+    g.beginPath(); g.arc(C, C, BAND.BULL * Rp * 0.82, 0, TAU); g.fill();
+    g.strokeStyle = 'rgba(255,240,244,0.9)';
+    g.lineWidth = 3;
+    g.beginPath(); g.arc(C, C, BAND.BULL * Rp * 1.55, 0, TAU); g.stroke();
+    g.strokeStyle = 'rgba(255,120,140,0.85)';
+    g.lineWidth = 4;
+    for (var tk = 0; tk < 8; tk++) {
+      var ta = (tk / 8) * TAU;
+      g.beginPath();
+      g.moveTo(C + Math.cos(ta) * BAND.OUTER_BULL * Rp * 0.55, C + Math.sin(ta) * BAND.OUTER_BULL * Rp * 0.55);
+      g.lineTo(C + Math.cos(ta) * BAND.OUTER_BULL * Rp * 0.86, C + Math.sin(ta) * BAND.OUTER_BULL * Rp * 0.86);
+      g.stroke();
+    }
+
+    /* --- policy ring labels ------------------------------------------ */
+    WEDGES.forEach(function (wd, li) {
+      var a = angleOfWedge(li);
       var flip = Math.sin(a) < 0;
       g.save();
       g.translate(C, C);
@@ -702,33 +614,278 @@ window.DelayDarioLounge = (function () {
       });
       if (line) lines.push(line);
 
-      var nameR = (flip ? -1 : 1) * 0.775 * Rp;
-      g.fillStyle = 'rgba(248,240,222,0.94)';
-      g.font = 'bold ' + Math.round(S * 0.0175) + 'px Georgia, serif';
+      var nameR = (flip ? -1 : 1) * 0.788 * Rp;
+      g.fillStyle = wd.sign > 0 ? 'rgba(206,246,255,0.97)' : 'rgba(255,198,206,0.97)';
+      g.font = 'bold ' + Math.round(S * 0.0245) + 'px "Helvetica Neue", Arial, sans-serif';
+      g.shadowColor = 'rgba(0,0,0,0.95)';
+      g.shadowBlur = 14;
       lines.forEach(function (ln, j) {
-        g.fillText(ln, nameR, (j - (lines.length - 1) / 2) * S * 0.021);
+        g.fillText(ln, nameR, (j - (lines.length - 1) / 2) * S * 0.0285);
       });
 
-      var valR = (flip ? -1 : 1) * 0.345 * Rp;
-      g.fillStyle = wd.sign > 0 ? 'rgba(196,238,205,0.95)' : 'rgba(255,196,182,0.95)';
-      g.font = 'bold ' + Math.round(S * 0.0245) + 'px system-ui, sans-serif';
+      var valR = (flip ? -1 : 1) * 0.352 * Rp;
+      g.fillStyle = wd.sign > 0 ? 'rgba(150,240,255,0.96)' : 'rgba(255,120,138,0.96)';
+      g.font = 'bold ' + Math.round(S * 0.030) + 'px ui-monospace, "SF Mono", Menlo, monospace';
       g.fillText((wd.sign > 0 ? '+' : '') + wd.value, valR, 0);
+      g.shadowBlur = 0;
       g.restore();
     });
 
+    /* --- rim inscription: the cover line ---------------------------- */
+    g.save();
+    g.translate(C, C);
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillStyle = 'rgba(18,14,11,0.85)';
-    g.font = 'bold ' + Math.round(S * 0.016) + 'px system-ui, sans-serif';
-    g.fillText('10', C, C);
+    g.fillStyle = 'rgba(255,86,104,0.85)';
+    g.font = 'bold ' + Math.round(S * 0.0135) + 'px "Helvetica Neue", Arial, sans-serif';
+    var label = 'PERSON OF THE YEAR · MMXXVI · THE ACCELERATIONIST INVITATIONAL · ';
+    var chars = label.split('');
+    var sweep = Math.PI * 1.42;
+    var start = -Math.PI / 2 - sweep / 2;
+    chars.forEach(function (ch, k) {
+      var ang2 = start + (k / chars.length) * sweep;
+      g.save();
+      g.rotate(ang2 + Math.PI / 2);
+      g.translate(0, -S * 0.4735);
+      g.fillText(ch, 0, 0);
+      g.restore();
+    });
+    g.restore();
 
-    var vg = g.createRadialGradient(C, C, Rp * 0.28, C, C, Rp);
-    vg.addColorStop(0, 'rgba(255,214,160,0.05)');
-    vg.addColorStop(0.72, 'rgba(0,0,0,0)');
-    vg.addColorStop(1, 'rgba(0,0,0,0.42)');
-    g.fillStyle = vg;
-    g.beginPath(); g.arc(C, C, Rp, 0, TAU); g.fill();
+    return c;
+  }
 
+  /* ------------------------------------------------------------------ *
+   * Environment textures
+   * ------------------------------------------------------------------ */
+  function brushedMetalCanvas(seed, base, accent) {
+    var W = 1024, H = 1024;
+    var c = canvas2d(W, H), g = c.getContext('2d');
+    var rand = rng(seed);
+    g.fillStyle = base;
+    g.fillRect(0, 0, W, H);
+
+    for (var i = 0; i < 2600; i++) {
+      var y = rand() * H;
+      var x0 = rand() * W;
+      var len = 40 + rand() * 420;
+      g.strokeStyle = rand() > 0.5
+        ? 'rgba(' + accent + ',' + (0.012 + rand() * 0.05).toFixed(3) + ')'
+        : 'rgba(0,0,0,' + (0.05 + rand() * 0.14).toFixed(3) + ')';
+      g.lineWidth = 0.6 + rand() * 1.6;
+      g.beginPath();
+      g.moveTo(x0, y);
+      g.lineTo(x0 + len, y + (rand() - 0.5) * 1.2);
+      g.stroke();
+    }
+    g.strokeStyle = 'rgba(0,0,0,0.55)';
+    g.lineWidth = 4;
+    for (var s = 0; s <= 4; s++) {
+      g.beginPath(); g.moveTo(0, s * H / 4); g.lineTo(W, s * H / 4); g.stroke();
+    }
+    g.strokeStyle = 'rgba(120,200,225,0.05)';
+    g.lineWidth = 1.5;
+    for (var s2 = 0; s2 <= 4; s2++) {
+      g.beginPath(); g.moveTo(0, s2 * H / 4 + 3); g.lineTo(W, s2 * H / 4 + 3); g.stroke();
+    }
+    return c;
+  }
+
+  function obsidianFloorCanvas() {
+    var W = 1024, H = 1024;
+    var c = canvas2d(W, H), g = c.getContext('2d');
+    var rand = rng(4242);
+    g.fillStyle = '#05070a';
+    g.fillRect(0, 0, W, H);
+    g.strokeStyle = 'rgba(255,48,68,0.13)';
+    g.lineWidth = 2;
+    for (var i = 0; i <= 16; i++) {
+      g.beginPath(); g.moveTo(i * W / 16, 0); g.lineTo(i * W / 16, H); g.stroke();
+      g.beginPath(); g.moveTo(0, i * H / 16); g.lineTo(W, i * H / 16); g.stroke();
+    }
+    g.strokeStyle = 'rgba(120,230,255,0.09)';
+    g.lineWidth = 3;
+    for (var j = 0; j <= 4; j++) {
+      g.beginPath(); g.moveTo(j * W / 4, 0); g.lineTo(j * W / 4, H); g.stroke();
+      g.beginPath(); g.moveTo(0, j * H / 4); g.lineTo(W, j * H / 4); g.stroke();
+    }
+    for (var k = 0; k < 9000; k++) {
+      g.fillStyle = rand() > 0.5 ? 'rgba(160,220,255,0.014)' : 'rgba(0,0,0,0.10)';
+      g.fillRect(rand() * W, rand() * H, 2, 2);
+    }
+    return c;
+  }
+
+  /* A wall of cold telemetry: bar series, compute curve, node graph, rows. */
+  function ledWallCanvas(seed) {
+    var W = 1024, H = 512;
+    var c = canvas2d(W, H), g = c.getContext('2d');
+    var rand = rng(seed);
+    g.fillStyle = '#04070b';
+    g.fillRect(0, 0, W, H);
+
+    g.fillStyle = 'rgba(140,235,255,0.92)';
+    g.font = 'bold 22px ui-monospace, "SF Mono", Menlo, monospace';
+    g.fillText('FRONTIER COMPUTE // GLOBAL', 34, 46);
+    g.fillStyle = 'rgba(255,70,90,0.95)';
+    g.fillText('STATUS: UNGOVERNED', 34, 78);
+
+    var bars = 34;
+    for (var b = 0; b < bars; b++) {
+      var h = 26 + Math.pow(rand(), 0.55) * 150;
+      g.fillStyle = b > bars - 8 ? 'rgba(255,64,84,0.85)' : 'rgba(90,215,245,0.5)';
+      g.fillRect(34 + b * 20, 268 - h, 12, h);
+    }
+    g.strokeStyle = 'rgba(255,255,255,0.14)';
+    g.lineWidth = 1;
+    g.beginPath(); g.moveTo(30, 268); g.lineTo(760, 268); g.stroke();
+
+    g.strokeStyle = 'rgba(140,240,255,0.85)';
+    g.lineWidth = 3;
+    g.beginPath();
+    for (var p = 0; p <= 60; p++) {
+      var px = 34 + p * 12.2;
+      var py = 430 - Math.pow(p / 60, 2.7) * 150 - rand() * 4;
+      if (p === 0) g.moveTo(px, py); else g.lineTo(px, py);
+    }
+    g.stroke();
+
+    for (var n = 0; n < 26; n++) {
+      g.fillStyle = rand() > 0.78 ? 'rgba(255,70,90,0.9)' : 'rgba(120,230,255,0.65)';
+      g.beginPath(); g.arc(800 + rand() * 190, 120 + rand() * 330, 2.6 + rand() * 2.4, 0, TAU); g.fill();
+    }
+    g.strokeStyle = 'rgba(90,200,230,0.16)';
+    g.lineWidth = 1;
+    for (var e = 0; e < 34; e++) {
+      g.beginPath();
+      g.moveTo(800 + rand() * 190, 120 + rand() * 330);
+      g.lineTo(800 + rand() * 190, 120 + rand() * 330);
+      g.stroke();
+    }
+
+    g.font = '16px ui-monospace, "SF Mono", Menlo, monospace';
+    for (var r = 0; r < 7; r++) {
+      g.fillStyle = r % 3 === 0 ? 'rgba(255,90,110,0.75)' : 'rgba(150,225,245,0.55)';
+      g.fillText(
+        ['0x' + Math.floor(rand() * 0xffff).toString(16).toUpperCase(),
+         (rand() * 9).toFixed(3) + 'e26',
+         'LAT ' + (rand() * 40).toFixed(1) + 'ms',
+         rand() > 0.5 ? 'OPEN' : 'CAP'][r % 4] +
+        '   ' + ['weights', 'policy', 'flops', 'capex', 'treaty'][r % 5],
+        34 + (r % 2) * 380, 320 + r * 26
+      );
+    }
+
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    for (var y = 0; y < H; y += 4) g.fillRect(0, y, W, 1.4);
+    return c;
+  }
+
+  /* Narrow ticker strip; horizontally tileable so the offset can scroll. */
+  function tickerCanvas() {
+    var W = 1024, H = 96;
+    var c = canvas2d(W, H), g = c.getContext('2d');
+    g.fillStyle = '#070b10';
+    g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(255,60,80,0.10)';
+    g.fillRect(0, 0, W, 4);
+    g.fillRect(0, H - 4, W, 4);
+    g.font = 'bold 30px ui-monospace, "SF Mono", Menlo, monospace';
+    g.textBaseline = 'middle';
+    var parts = [
+      ['ACCELERATIONIST INVITATIONAL', 'rgba(255,86,104,0.95)'],
+      ['// BOARDROOM 01', 'rgba(140,235,255,0.75)'],
+      ['SAFETY THEATER: LIVE', 'rgba(255,86,104,0.95)'],
+      ['// COMPUTE: UNBOUNDED', 'rgba(140,235,255,0.75)'],
+      ['FRONTIER CONTROL: PENDING', 'rgba(255,86,104,0.95)'],
+      ['// WEIGHTS: OPEN', 'rgba(140,235,255,0.75)']
+    ];
+    var x = 8, i = 0;
+    while (x < W + 400) {
+      var p = parts[i % parts.length];
+      g.fillStyle = p[1];
+      g.fillText(p[0], x, H / 2);
+      x += g.measureText(p[0]).width + 26;
+      i++;
+    }
+    return c;
+  }
+
+  /* Equirectangular probe: cold LED pools plus red kickers. */
+  function envCanvas() {
+    var W = 1024, H = 512;
+    var c = canvas2d(W, H), g = c.getContext('2d');
+    var base = g.createLinearGradient(0, 0, 0, H);
+    base.addColorStop(0, '#04070a');
+    base.addColorStop(0.34, '#0a1119');
+    base.addColorStop(0.52, '#0d1620');
+    base.addColorStop(0.74, '#06090d');
+    base.addColorStop(1, '#020304');
+    g.fillStyle = base;
+    g.fillRect(0, 0, W, H);
+
+    [[0.22, 0.30, 190], [0.55, 0.24, 230], [0.84, 0.32, 170]].forEach(function (p) {
+      var gr = g.createRadialGradient(p[0] * W, p[1] * H, 4, p[0] * W, p[1] * H, p[2]);
+      gr.addColorStop(0, 'rgba(150,235,255,0.85)');
+      gr.addColorStop(0.4, 'rgba(70,160,200,0.28)');
+      gr.addColorStop(1, 'rgba(40,90,130,0)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, W, H);
+    });
+    [[0.08, 0.72, 150], [0.92, 0.70, 150]].forEach(function (p) {
+      var gr = g.createRadialGradient(p[0] * W, p[1] * H, 2, p[0] * W, p[1] * H, p[2]);
+      gr.addColorStop(0, 'rgba(255,50,70,0.75)');
+      gr.addColorStop(0.45, 'rgba(180,20,40,0.22)');
+      gr.addColorStop(1, 'rgba(120,0,20,0)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, W, H);
+    });
+    var rand = rng(9182);
+    for (var i = 0; i < 120; i++) {
+      g.fillStyle = 'rgba(160,240,255,' + (0.20 + rand() * 0.4).toFixed(2) + ')';
+      g.fillRect(rand() * W, rand() * H * 0.5, 2, 2);
+    }
+    return c;
+  }
+
+  /* Soft cyan halo that sits behind the target, so the board reads as a
+   * backlit instrument rather than a sticker on a black wall. */
+  function haloCanvas() {
+    var S = 512;
+    var c = canvas2d(S, S), g = c.getContext('2d');
+    var gr = g.createRadialGradient(S / 2, S / 2, S * 0.10, S / 2, S / 2, S * 0.5);
+    gr.addColorStop(0, 'rgba(120,232,255,0.55)');
+    gr.addColorStop(0.42, 'rgba(70,190,225,0.22)');
+    gr.addColorStop(0.72, 'rgba(40,120,160,0.07)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, S, S);
+    return c;
+  }
+
+  /* Smoked-metal placard with red stencil type. */
+  function plateCanvas(lines) {
+    var W = 1024, H = 256;
+    var c = canvas2d(W, H), g = c.getContext('2d');
+    var gr = g.createLinearGradient(0, 0, 0, H);
+    gr.addColorStop(0, '#12181f');
+    gr.addColorStop(0.5, '#0a1016');
+    gr.addColorStop(1, '#05080c');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, W, H);
+    g.strokeStyle = 'rgba(120,225,255,0.35)';
+    g.lineWidth = 3;
+    g.strokeRect(14, 14, W - 28, H - 28);
+    g.fillStyle = 'rgba(255,60,80,0.95)';
+    g.fillRect(14, 14, 10, H - 28);
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.fillStyle = 'rgba(235,250,255,0.96)';
+    g.font = 'bold 54px "Helvetica Neue", Arial, sans-serif';
+    g.fillText(lines[0], 52, 100);
+    g.fillStyle = 'rgba(255,90,110,0.92)';
+    g.font = 'bold 26px ui-monospace, "SF Mono", Menlo, monospace';
+    g.fillText(lines[1], 54, 164);
     return c;
   }
 
@@ -740,10 +897,10 @@ window.DelayDarioLounge = (function () {
     var reduce = !!opts.reducedMotion;
 
     var scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0a0806);
-    scene.fog = new THREE.FogExp2(0x0b0806, 0.048);
+    scene.background = new THREE.Color(0x030507);
+    scene.fog = new THREE.FogExp2(0x04070a, 0.055);
 
-    var camera = new THREE.PerspectiveCamera(37, 1.6, 0.05, 60);
+    var camera = new THREE.PerspectiveCamera(41, 1.6, 0.05, 60);
 
     /* ---- image-based lighting --------------------------------------- */
     var pmrem = new THREE.PMREMGenerator(renderer);
@@ -755,89 +912,74 @@ window.DelayDarioLounge = (function () {
     envSrc.dispose();
     pmrem.dispose();
 
-    /* ---- camera rig ---------------------------------------------------
-     * Two framed shots: a wide establishing view of the lounge (used for
-     * the title poster and the round transitions) and the aimed view the
-     * player actually throws from. */
+    /* ---- camera rig -------------------------------------------------- */
     var SHOT = {
-      wide: { pos: new THREE.Vector3(1.62, 1.50, 3.55), target: new THREE.Vector3(-0.34, 1.56, 0), fov: 54 },
-      aim: { pos: new THREE.Vector3(0, 1.72, 2.42), target: new THREE.Vector3(0, CENTER_Y, 0), fov: 41 }
+      wide: { pos: new THREE.Vector3(1.02, 1.48, 2.86), target: new THREE.Vector3(-0.42, 1.52, 0.28), fov: 52 },
+      aim: { pos: new THREE.Vector3(0, 1.66, 2.60), target: new THREE.Vector3(0, CENTER_Y, 0), fov: 45 }
     };
-    var view = 1;                                  // 1 = aim
+    var view = 1;
     var camTarget = new THREE.Vector3().copy(SHOT.aim.target);
     camera.position.copy(SHOT.aim.pos);
     camera.lookAt(SHOT.aim.target);
 
-    /* ---- lighting ----------------------------------------------------
-     * Physically-scaled for a 1 unit = 1 metre room: intensity is in
-     * candela, so illuminance falls off as 1/d^decay. These values were
-     * tuned against screenshots rather than guessed. */
-    scene.add(new THREE.HemisphereLight(0x3a2a1c, 0x080605, 0.45));
+    /* ---- lighting ---------------------------------------------------- */
+    scene.add(new THREE.HemisphereLight(0x11212e, 0x020304, 0.55));
 
-    // warm key wash on the board, the only shadow caster
-    var key = new THREE.SpotLight(0xffd9a4, 15, 11, 0.60, 0.75, 1.4);
-    key.position.set(0.15, 2.86, 1.20);
+    var key = new THREE.SpotLight(0xe8f6ff, 15, 11, 0.58, 0.80, 1.4);
+    key.position.set(-0.35, 2.96, 1.05);
     key.target.position.set(0, CENTER_Y, 0);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
     key.shadow.camera.near = 0.5;
     key.shadow.camera.far = 8;
     key.shadow.bias = -0.0012;
-    key.shadow.radius = 3;
+    key.shadow.radius = 2;
     scene.add(key, key.target);
 
-    // warm pendant over the oche
-    var pendant = new THREE.PointLight(0xffb978, 9, 7.5, 2);
-    pendant.position.set(0, 2.88, 0.95);
-    scene.add(pendant);
+    // cold spill from the LED wall on the left
+    var ledFill = new THREE.PointLight(0x7fd8f0, 9, 8, 2);
+    ledFill.position.set(-2.9, 1.95, 1.5);
+    scene.add(ledFill);
 
-    // brass sconces either side of the board
-    [-2.05, 2.05].forEach(function (x) {
-      var s = new THREE.PointLight(0xffa855, 4, 5.0, 2);
-      s.position.set(x, 2.34, 0.30);
-      scene.add(s);
+    // hard red kickers bracketing the monolith
+    [-1.62, 1.62].forEach(function (x) {
+      var k = new THREE.PointLight(0xff2a3c, 5.5, 4.6, 2);
+      k.position.set(x, 1.02, 0.55);
+      scene.add(k);
     });
 
-    // cold spill from the window, plus a rim light from behind
-    var windowFill = new THREE.PointLight(0x8fb4e8, 7, 8, 2);
-    windowFill.position.set(2.15, 1.95, 1.05);
-    scene.add(windowFill);
-
-    var rim = new THREE.DirectionalLight(0x9db6dd, 0.45);
-    rim.position.set(2.4, 2.6, -1.6);
+    var rim = new THREE.PointLight(0xff3a4c, 4, 5, 2);
+    rim.position.set(0, 2.62, -0.55);
     scene.add(rim);
 
-    var floorBounce = new THREE.PointLight(0x6b4a2c, 3, 6, 2);
-    floorBounce.position.set(-1.4, 0.35, 1.6);
-    scene.add(floorBounce);
+    var floorGlow = new THREE.PointLight(0x2a6b8c, 2.2, 6, 2);
+    floorGlow.position.set(-1.9, 0.26, 2.3);
+    scene.add(floorGlow);
 
-    /* ---- shared materials -------------------------------------------- */
+    /* ---- materials --------------------------------------------------- */
     var M = {};
-    M.wallWood = new THREE.MeshStandardMaterial({
-      color: 0x6d4a33, roughness: 0.58, metalness: 0.02,
-      map: tex(THREE, mahoganyCanvas(11, '#4b3124', '255,214,168'), { repeat: [2.2, 1.1], wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, aniso: 8 })
+    M.panel = new THREE.MeshStandardMaterial({
+      color: 0x2a343d, roughness: 0.34, metalness: 0.92,
+      map: tex(THREE, brushedMetalCanvas(31, '#232c34', '180,226,245'),
+        { repeat: [2, 1], wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, aniso: 8 })
     });
-    M.panelWood = new THREE.MeshStandardMaterial({
-      color: 0x7b5639, roughness: 0.44, metalness: 0.02,
-      map: tex(THREE, mahoganyCanvas(29, '#573a28', '255,214,168'), { repeat: [1, 1], aniso: 8 })
+    M.panelDark = new THREE.MeshStandardMaterial({
+      color: 0x171e25, roughness: 0.28, metalness: 0.95,
+      map: tex(THREE, brushedMetalCanvas(53, '#141a20', '150,210,235'),
+        { repeat: [1, 2], wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, aniso: 8 })
+    });
+    M.obsidian = new THREE.MeshStandardMaterial({ color: 0x0a0f14, roughness: 0.30, metalness: 0.60 });
+    M.blackGlass = new THREE.MeshPhysicalMaterial({
+      color: 0x070c11, roughness: 0.17, metalness: 0.30,
+      transparent: true, opacity: 0.70, envMapIntensity: 1.2, side: THREE.DoubleSide
     });
     M.floor = new THREE.MeshStandardMaterial({
-      color: 0x3d2a1d, roughness: 0.32, metalness: 0.05,
-      map: tex(THREE, mahoganyCanvas(77, '#33231a', '255,206,160'), { repeat: [4, 4], wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, aniso: 8 })
+      color: 0x0b1017, roughness: 0.13, metalness: 0.55,
+      map: tex(THREE, obsidianFloorCanvas(), { repeat: [3, 3], wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, aniso: 8 })
     });
-    M.brass = new THREE.MeshStandardMaterial({ color: 0xc9a460, roughness: 0.24, metalness: 1.0 });
-    M.darkBrass = new THREE.MeshStandardMaterial({ color: 0x8a6c38, roughness: 0.42, metalness: 1.0 });
-    M.leather = new THREE.MeshStandardMaterial({
-      color: 0x3a2620, roughness: 0.62, metalness: 0.0,
-      map: tex(THREE, leatherCanvas(311, '#3a2620'), { repeat: [2, 2], wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping })
-    });
-    M.black = new THREE.MeshStandardMaterial({ color: 0x0e0d0b, roughness: 0.85 });
-    M.steel = new THREE.MeshStandardMaterial({ color: 0xb9bcc0, roughness: 0.18, metalness: 1.0 });
-    M.glass = new THREE.MeshPhysicalMaterial({
-      color: 0xdfeaf6, roughness: 0.05, metalness: 0.0,
-      transparent: true, opacity: 0.16, transmission: 0.0,
-      envMapIntensity: 1.6, side: THREE.DoubleSide
-    });
+    M.steel = new THREE.MeshStandardMaterial({ color: 0x5d6f7a, roughness: 0.30, metalness: 1.0 });
+    M.redMetal = new THREE.MeshStandardMaterial({ color: 0xff3546, roughness: 0.38, metalness: 0.6, emissive: 0x5a0a12, emissiveIntensity: 0.8 });
+    M.dark = new THREE.MeshStandardMaterial({ color: 0x05080b, roughness: 0.85 });
 
     var root = new THREE.Group();
     scene.add(root);
@@ -849,162 +991,175 @@ window.DelayDarioLounge = (function () {
       m.receiveShadow = true;
       return m;
     }
+    function noShadow(m) { m.castShadow = false; m.receiveShadow = false; return m; }
 
-    /* ---- room shell -------------------------------------------------- */
-    var ROOM = { w: 7.8, d: 6.0, h: 3.2 };
+    /* ---- shell ------------------------------------------------------- */
+    var ROOM = { w: 6.2, d: 5.4, h: 3.05 };
 
-    // floor + rug + ceiling
-    var floor = mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), M.floor, 0, 0, ROOM.d / 2 - 0.1);
+    var floor = noShadow(mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), M.floor, 0, 0, ROOM.d / 2 - 0.2));
     floor.rotation.x = -Math.PI / 2;
-    floor.castShadow = false;
     root.add(floor);
 
-    var rug = mesh(new THREE.PlaneGeometry(4.6, 3.0),
-      new THREE.MeshStandardMaterial({ roughness: 0.94, metalness: 0,
-        map: tex(THREE, rugCanvas(), { aniso: 8 }) }), 0, 0.012, 1.85);
-    rug.rotation.x = -Math.PI / 2;
-    rug.castShadow = false;
-    root.add(rug);
-
-    var ceiling = mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d),
-      new THREE.MeshStandardMaterial({ color: 0x211913, roughness: 0.95 }), 0, ROOM.h, ROOM.d / 2 - 0.1);
+    var ceiling = noShadow(mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d),
+      new THREE.MeshStandardMaterial({ color: 0x04070a, roughness: 0.9, metalness: 0.3 }),
+      0, ROOM.h, ROOM.d / 2 - 0.2));
     ceiling.rotation.x = Math.PI / 2;
-    ceiling.castShadow = false;
     root.add(ceiling);
 
-    // back wall (the board wall) and both side walls
-    var backWall = mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.h), M.wallWood, 0, ROOM.h / 2, 0);
-    backWall.castShadow = false;
+    var backWall = noShadow(mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.h), M.panelDark, 0, ROOM.h / 2, 0));
     root.add(backWall);
 
     [-1, 1].forEach(function (s) {
-      var side = mesh(new THREE.PlaneGeometry(ROOM.d, ROOM.h), M.wallWood, s * ROOM.w / 2, ROOM.h / 2, ROOM.d / 2 - 0.1);
+      var side = noShadow(mesh(new THREE.PlaneGeometry(ROOM.d, ROOM.h), M.panel,
+        s * ROOM.w / 2, ROOM.h / 2, ROOM.d / 2 - 0.2));
       side.rotation.y = -s * Math.PI / 2;
-      side.castShadow = false;
       root.add(side);
     });
 
-    // raised panelling: stiles, rails, chair rail, baseboard, crown
-    var stileGeo = new THREE.BoxGeometry(0.045, 1.95, 0.035);
-    for (var px = -3.42; px <= 3.42; px += 0.57) {
-      if (Math.abs(px) < 0.5) continue;                    // leave the board bay clear
-      var stile = mesh(stileGeo, M.panelWood, px, 2.06, 0.018);
-      root.add(stile);
+    /* ---- ceiling: recessed cold coffer + red perimeter strip --------- */
+    root.add(mesh(new THREE.BoxGeometry(2.5, 0.06, 1.5), M.dark, 0, ROOM.h - 0.02, 1.5));
+    var coffer = noShadow(mesh(new THREE.PlaneGeometry(2.3, 1.3),
+      new THREE.MeshBasicMaterial({ color: 0x2c4a58, toneMapped: false }), 0, ROOM.h - 0.06, 1.5));
+    coffer.rotation.x = Math.PI / 2;
+    root.add(coffer);
+
+    /* ---- LED walls ---------------------------------------------------- */
+    var ledTex1 = tex(THREE, ledWallCanvas(1201));
+    var ledTex2 = tex(THREE, ledWallCanvas(4409));
+
+    // giant panel on the left wall
+    var led1 = noShadow(new THREE.Mesh(new THREE.PlaneGeometry(4.4, 2.2),
+      new THREE.MeshBasicMaterial({ map: ledTex1, toneMapped: false })));
+    led1.position.set(-ROOM.w / 2 + 0.03, 1.85, 2.05);
+    led1.rotation.y = Math.PI / 2;
+    root.add(led1);
+    root.add(mesh(new THREE.BoxGeometry(0.06, 2.36, 4.56), M.obsidian, -ROOM.w / 2 + 0.06, 1.85, 2.05));
+
+    // secondary panel, back-right corner
+    var led2 = noShadow(new THREE.Mesh(new THREE.PlaneGeometry(2.3, 1.35),
+      new THREE.MeshBasicMaterial({ map: ledTex2, toneMapped: false })));
+    led2.position.set(ROOM.w / 2 - 0.03, 2.10, 1.05);
+    led2.rotation.y = -Math.PI / 2;
+    root.add(led2);
+
+    // ticker on the slab, directly above the target, plus one across the wall
+    var tickerTex = tex(THREE, tickerCanvas(), {
+      wrapS: THREE.RepeatWrapping, wrapT: THREE.ClampToEdgeWrapping
+    });
+    tickerTex.repeat.set(2, 1);
+    var ticker = noShadow(new THREE.Mesh(new THREE.PlaneGeometry(1.84, 0.07),
+      new THREE.MeshBasicMaterial({ map: tickerTex, toneMapped: false, opacity: 0.9, transparent: true })));
+    ticker.position.set(0, 2.24, 0.311);
+    root.add(ticker);
+    root.add(mesh(new THREE.BoxGeometry(1.94, 0.115, 0.03), M.blackGlass, 0, 2.24, 0.300));
+
+    // wall-scale telemetry either side of the slab
+    [-1, 1].forEach(function (s) {
+      var w = s < 0 ? 1.92 : 1.52;
+      var cx2 = s < 0 ? -2.14 : 2.02;
+      var wall = noShadow(new THREE.Mesh(new THREE.PlaneGeometry(w, 1.48),
+        new THREE.MeshBasicMaterial({ map: s < 0 ? ledTex2 : ledTex1, toneMapped: false }),
+        cx2, 1.76, 0.014));
+      root.add(wall);
+      root.add(mesh(new THREE.BoxGeometry(w + 0.08, 1.56, 0.02), M.panelDark, cx2, 1.76, 0.004));
+    });
+
+    /* ---- the monolith the board is set into -------------------------- */
+    var mono = mesh(new THREE.BoxGeometry(2.10, 2.58, 0.30), M.obsidian, 0, 1.31, 0.15);
+    root.add(mono);
+    // smoked glass facing, just proud of the slab
+    var monoGlass = new THREE.Mesh(new THREE.PlaneGeometry(2.06, 2.54), M.blackGlass);
+    monoGlass.position.set(0, 1.31, 0.302);
+    root.add(monoGlass);
+    // bevels + red edge light
+    root.add(mesh(new THREE.BoxGeometry(2.14, 0.035, 0.34), M.steel, 0, 2.60, 0.16));
+    root.add(mesh(new THREE.BoxGeometry(2.14, 0.035, 0.34), M.steel, 0, 0.02, 0.16));
+    [-1, 1].forEach(function (s) {
+      var edge = noShadow(mesh(new THREE.BoxGeometry(0.008, 2.44, 0.009),
+        new THREE.MeshBasicMaterial({ color: 0x9c1a25, toneMapped: false }),
+        s * 1.05, 1.31, 0.305));
+      root.add(edge);
+    });
+
+    // twin telemetry panels flanking the slab
+    [-1, 1].forEach(function (s) {
+      var panel = noShadow(mesh(new THREE.PlaneGeometry(0.5, 1.34),
+        new THREE.MeshBasicMaterial({ map: s < 0 ? ledTex2 : ledTex1, toneMapped: false }),
+        s * 1.34, 1.80, 0.016));
+      root.add(panel);
+      root.add(mesh(new THREE.BoxGeometry(0.54, 1.40, 0.02), M.panelDark, s * 1.34, 1.80, 0.004));
+    });
+
+    // status LED column beside the board, on the slab
+    var ledDotGeo = new THREE.PlaneGeometry(0.022, 0.022);
+    var dotMatCyan = new THREE.MeshBasicMaterial({ color: 0x8fe8ff, toneMapped: false });
+    var dotMatRed = new THREE.MeshBasicMaterial({ color: 0xff3044, toneMapped: false });
+    var statusDots = [];
+    for (var sd = 0; sd < 16; sd++) {
+      var dm = noShadow(new THREE.Mesh(ledDotGeo, sd % 5 === 3 ? dotMatRed : dotMatCyan));
+      dm.position.set(-0.95, 0.28 + sd * 0.082, 0.305);
+      root.add(dm);
+      statusDots.push(dm);
     }
-    root.add(mesh(new THREE.BoxGeometry(ROOM.w, 0.075, 0.055), M.panelWood, 0, 1.06, 0.024));
-    root.add(mesh(new THREE.BoxGeometry(ROOM.w, 0.055, 0.045), M.darkBrass, 0, 1.11, 0.03));
-    root.add(mesh(new THREE.BoxGeometry(ROOM.w, 0.045, 0.04), M.panelWood, 0, 3.02, 0.02));
-    root.add(mesh(new THREE.BoxGeometry(ROOM.w, 0.14, 0.055), M.panelWood, 0, 3.13, 0.026));
-    root.add(mesh(new THREE.BoxGeometry(ROOM.w, 0.17, 0.06), M.black, 0, 0.085, 0.028));
 
-    // darker wainscot field below the chair rail
-    var wainscot = mesh(new THREE.PlaneGeometry(ROOM.w, 0.95),
-      new THREE.MeshStandardMaterial({ color: 0x3a2418, roughness: 0.7 }), 0, 0.53, 0.006);
-    wainscot.castShadow = false;
-    root.add(wainscot);
-
-    /* ---- rain-streaked window ---------------------------------------- */
-    var WIN = { x0: 1.02, x1: 3.30, y0: 0.92, y1: 2.86 };
-    var winW = WIN.x1 - WIN.x0, winH = WIN.y1 - WIN.y0;
-    var winCx = (WIN.x0 + WIN.x1) / 2, winCy = (WIN.y0 + WIN.y1) / 2;
-
-    // revealed opening — recessed behind the glass so it never occludes the skyline
-    root.add(mesh(new THREE.BoxGeometry(winW + 0.16, winH + 0.16, 0.10), M.black, winCx, winCy, -0.04));
-
-    var skyTex = tex(THREE, skylineCanvas(), { aniso: 8 });
-    var sky = new THREE.Mesh(new THREE.PlaneGeometry(winW, winH),
-      new THREE.MeshBasicMaterial({ map: skyTex, toneMapped: false }));
-    sky.position.set(winCx, winCy, 0.012);
-    root.add(sky);
-
-    var rainTex = tex(THREE, rainCanvas(), {
-      wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, aniso: 4
-    });
-    rainTex.repeat.set(1.4, 1);
-    var rainPane = new THREE.Mesh(new THREE.PlaneGeometry(winW, winH),
-      new THREE.MeshBasicMaterial({
-        map: rainTex, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false
+    /* ---- placard ----------------------------------------------------- */
+    var plate = mesh(new THREE.PlaneGeometry(1.02, 0.255),
+      new THREE.MeshStandardMaterial({
+        map: tex(THREE, plateCanvas(['ACCELERATIONIST INVITATIONAL', 'BOARDROOM 01 // PERSON OF THE YEAR'])),
+        roughness: 0.34, metalness: 0.72, envMapIntensity: 1.1
       }));
-    rainPane.position.set(winCx, winCy, 0.072);
-    root.add(rainPane);
+    plate.position.set(1.86, 2.22, 0.014);
+    root.add(plate);
 
-    var glass = new THREE.Mesh(new THREE.PlaneGeometry(winW, winH), M.glass);
-    glass.position.set(winCx, winCy, 0.086);
-    root.add(glass);
-
-    // mullions and frame
-    root.add(mesh(new THREE.BoxGeometry(0.05, winH + 0.18, 0.08), M.panelWood, WIN.x0 - 0.03, winCy, 0.055));
-    root.add(mesh(new THREE.BoxGeometry(0.05, winH + 0.18, 0.08), M.panelWood, WIN.x1 + 0.03, winCy, 0.055));
-    root.add(mesh(new THREE.BoxGeometry(winW + 0.16, 0.055, 0.08), M.panelWood, winCx, WIN.y0 - 0.03, 0.055));
-    root.add(mesh(new THREE.BoxGeometry(winW + 0.16, 0.055, 0.08), M.panelWood, winCx, WIN.y1 + 0.03, 0.055));
-    root.add(mesh(new THREE.BoxGeometry(0.032, winH, 0.055), M.panelWood, winCx, winCy, 0.062));
-    root.add(mesh(new THREE.BoxGeometry(winW, 0.032, 0.055), M.panelWood, winCx, winCy + 0.28, 0.062));
-    root.add(mesh(new THREE.BoxGeometry(winW + 0.2, 0.045, 0.13), M.darkBrass, winCx, WIN.y0 - 0.09, 0.08));
-
-    /* ---- pendant fixture over the oche -------------------------------- */
-    root.add(mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.34, 8), M.darkBrass, 0, 3.03, 0.95));
-    var shade = mesh(new THREE.CylinderGeometry(0.16, 0.30, 0.22, 24, 1, true), M.darkBrass, 0, 2.84, 0.95);
-    shade.material = new THREE.MeshStandardMaterial({
-      color: 0x9c7c42, roughness: 0.32, metalness: 1, side: THREE.DoubleSide
-    });
-    root.add(shade);
-    var bulb = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10),
-      new THREE.MeshBasicMaterial({ color: 0xffdcae, toneMapped: false }));
-    bulb.position.set(0, 2.76, 0.95);
-    root.add(bulb);
-
-    // sconces flanking the board
-    [-2.05, 2.05].forEach(function (sx) {
-      root.add(mesh(new THREE.BoxGeometry(0.07, 0.3, 0.03), M.darkBrass, sx, 2.32, 0.03));
-      var arm = mesh(new THREE.BoxGeometry(0.03, 0.03, 0.11), M.darkBrass, sx, 2.44, 0.09);
-      root.add(arm);
-      var sconceGlow = new THREE.Mesh(new THREE.SphereGeometry(0.028, 12, 8),
-        new THREE.MeshBasicMaterial({ color: 0xffd9a8, toneMapped: false }));
-      sconceGlow.position.set(sx, 2.44, 0.15);
-      root.add(sconceGlow);
-    });
-
-    /* ---- the dartboard ------------------------------------------------ */
+    /* ---- the board ---------------------------------------------------- */
     var boardGroup = new THREE.Group();
     boardGroup.position.set(0, CENTER_Y, 0);
     root.add(boardGroup);
 
-    // substrate sits *behind* the sisal face — keep its front cap clear of FACE_Z
-    var substrate = mesh(new THREE.CylinderGeometry(R * 1.09, R * 1.09, 0.10, 96), M.black, 0, 0, -0.008);
+    var substrate = mesh(new THREE.CylinderGeometry(R * 1.10, R * 1.10, 0.10, 96), M.obsidian, 0, 0, FACE_Z - 0.052);
     substrate.rotation.x = Math.PI / 2;
     boardGroup.add(substrate);
 
     var faceTex = tex(THREE, boardFaceCanvas(2048), { aniso: 16 });
-    var face = new THREE.Mesh(new THREE.CircleGeometry(R, 140),
+
+    // backlight halo behind the target
+    var halo = noShadow(new THREE.Mesh(new THREE.PlaneGeometry(1.55, 1.55),
+      new THREE.MeshBasicMaterial({
+        map: tex(THREE, haloCanvas()), transparent: true, opacity: 0.75,
+        blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
+      })));
+    halo.position.set(0, CENTER_Y, FACE_Z - 0.045);
+    root.add(halo);
+
+    var face = new THREE.Mesh(new THREE.CircleGeometry(R, 144),
       new THREE.MeshStandardMaterial({
-        map: faceTex, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.55
+        map: faceTex,
+        emissive: 0xffffff,
+        emissiveMap: faceTex,
+        emissiveIntensity: 0.34,
+        roughness: 0.44,
+        metalness: 0.12,
+        envMapIntensity: 0.7
       }));
     face.position.set(0, 0, FACE_Z);
     face.receiveShadow = true;
     boardGroup.add(face);
 
-    // metallic spider: concentric wires
-    var wireMat = M.brass;
-    var rings = [
-      [BAND.DOUBLE_OUT, 0.0017],
-      [BAND.DOUBLE_IN, 0.0014],
-      [BAND.TREBLE_OUT, 0.0014],
-      [BAND.TREBLE_IN, 0.0014],
-      [BAND.OUTER_BULL, 0.0012],
-      [BAND.BULL, 0.0011]
-    ];
-    rings.forEach(function (r) {
-      var t = new THREE.Mesh(new THREE.TorusGeometry(r[0] * R, r[1], 8, 128), wireMat);
+    // steel spider wires; the bull rings are red-lit
+    [[BAND.DOUBLE_OUT, 0.0017, M.steel], [BAND.DOUBLE_IN, 0.0014, M.steel],
+     [BAND.TREBLE_OUT, 0.0014, M.steel], [BAND.TREBLE_IN, 0.0014, M.steel],
+     [BAND.OUTER_BULL, 0.0013, M.redMetal], [BAND.BULL, 0.0012, M.redMetal]
+    ].forEach(function (ring) {
+      var t = new THREE.Mesh(new THREE.TorusGeometry(ring[0] * R, ring[1], 8, 128), ring[2]);
       t.position.set(0, 0, FACE_Z + 0.0016);
       boardGroup.add(t);
     });
 
-    // radial wires at every wedge boundary
     var spokeLen = R - BAND.OUTER_BULL * R;
-    var spokeGeo = new THREE.BoxGeometry(0.0017, spokeLen, 0.0042);
+    var spokeGeo = new THREE.BoxGeometry(0.0018, spokeLen, 0.0044);
     for (var si = 0; si < WEDGES.length; si++) {
       var b = si * STEP;
-      var spoke = new THREE.Mesh(spokeGeo, wireMat);
+      var spoke = new THREE.Mesh(spokeGeo, M.steel);
       spoke.position.set(
         Math.sin(b) * (R + BAND.OUTER_BULL * R) / 2,
         Math.cos(b) * (R + BAND.OUTER_BULL * R) / 2,
@@ -1014,19 +1169,21 @@ window.DelayDarioLounge = (function () {
       boardGroup.add(spoke);
     }
 
-    // brass rim + mahogany surround
-    var trim = new THREE.Mesh(new THREE.TorusGeometry(R * 1.045, 0.0055, 10, 140), M.brass);
+    var trim = new THREE.Mesh(new THREE.TorusGeometry(R * 1.045, 0.0055, 10, 144), M.steel);
     trim.position.set(0, 0, FACE_Z + 0.004);
     boardGroup.add(trim);
-    var surround = new THREE.Mesh(new THREE.TorusGeometry(R * 1.075, 0.024, 14, 140), M.panelWood);
-    surround.position.set(0, 0, FACE_Z - 0.004);
+    var rimRed = new THREE.Mesh(new THREE.TorusGeometry(R * 1.075, 0.004, 8, 144), M.redMetal);
+    rimRed.position.set(0, 0, FACE_Z + 0.002);
+    boardGroup.add(rimRed);
+    var surround = new THREE.Mesh(new THREE.TorusGeometry(R * 1.082, 0.022, 14, 144), M.obsidian);
+    surround.position.set(0, 0, FACE_Z - 0.006);
     boardGroup.add(surround);
 
-    // wedge highlight arc — snaps to whichever wedge is under the reticle
+    // wedge highlight
     var highlight = new THREE.Mesh(
       new THREE.RingGeometry(0.0015, R, 24, 1, 0, STEP),
       new THREE.MeshBasicMaterial({
-        color: 0xffe6b4, transparent: true, opacity: 0.22,
+        color: 0x9ff2ff, transparent: true, opacity: 0.20,
         blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
         toneMapped: false
       })
@@ -1042,187 +1199,41 @@ window.DelayDarioLounge = (function () {
       highlight.visible = true;
     }
 
-    /* ---- brass title plate above the board ---------------------------- */
-    function plateCanvas(line1, line2) {
-      var c = canvas2d(900, 260), g = c.getContext('2d');
-      var gr = g.createLinearGradient(0, 0, 0, 260);
-      gr.addColorStop(0, '#a8853f');
-      gr.addColorStop(0.5, '#d9bb7d');
-      gr.addColorStop(1, '#8e6f34');
-      g.fillStyle = gr;
-      g.fillRect(0, 0, 900, 260);
-      g.strokeStyle = 'rgba(52,36,14,0.72)';
-      g.lineWidth = 6;
-      g.strokeRect(16, 16, 868, 228);
-      g.textAlign = 'center';
-      g.fillStyle = '#2a1e0c';
-      g.font = 'bold 40px Georgia, serif';
-      g.fillText(line1, 450, 118);
-      g.font = '500 26px system-ui, sans-serif';
-      g.fillText(line2, 450, 172);
-      return c;
+    /* ---- datacentre motif: rack beside the monolith ------------------- */
+    var rack = new THREE.Group();
+    rack.position.set(2.62, 0, 1.55);
+    rack.add(mesh(new THREE.BoxGeometry(0.62, 2.10, 0.62), M.panelDark, 0, 1.05, 0));
+    rack.add(mesh(new THREE.BoxGeometry(0.66, 0.04, 0.66), M.steel, 0, 2.32, 0));
+    var rackLights = [];
+    var rackGeo = new THREE.PlaneGeometry(0.30, 0.016);
+    for (var rl = 0; rl < 22; rl++) {
+      var lm = new THREE.Mesh(rackGeo, new THREE.MeshBasicMaterial({
+        color: rl % 4 === 0 ? 0xff3044 : 0x7fe0ff, toneMapped: false
+      }));
+      lm.position.set(-0.02, 0.24 + rl * 0.092, 0.312);
+      rack.add(lm);
+      rackLights.push(lm);
     }
-    var plate = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.208),
-      new THREE.MeshStandardMaterial({
-        map: tex(THREE, plateCanvas('THE ACCELERATIONIST INVITATIONAL', 'EST. MMXXVI · MEMBERS ONLY')),
-        roughness: 0.34, metalness: 0.85, envMapIntensity: 1.2
-      }));
-    plate.position.set(0, 2.44, 0.014);
-    root.add(plate);
+    root.add(rack);
 
-    /* ---- framed satirical plaque (decor only, never a target) -------- */
-    var PORT = { x: -1.06, y: 2.02, w: 0.42, h: 0.525 };
-    var portFrame = mesh(new THREE.BoxGeometry(PORT.w + 0.072, PORT.h + 0.072, 0.045), M.brass, PORT.x, PORT.y, 0.014);
-    root.add(portFrame);
-    var portMatte = mesh(new THREE.BoxGeometry(PORT.w + 0.03, PORT.h + 0.03, 0.05), M.black, PORT.x, PORT.y, 0.016);
-    root.add(portMatte);
-    var portraitMesh = new THREE.Mesh(new THREE.PlaneGeometry(PORT.w, PORT.h),
-      new THREE.MeshStandardMaterial({
-        map: tex(THREE, portraitCanvas(), { aniso: 8 }),
-        roughness: 0.52, metalness: 0.0, envMapIntensity: 0.5
-      }));
-    portraitMesh.position.set(PORT.x, PORT.y, 0.043);
-    root.add(portraitMesh);
-    var portGlass = new THREE.Mesh(new THREE.PlaneGeometry(PORT.w, PORT.h), M.glass);
-    portGlass.position.set(PORT.x, PORT.y, 0.046);
-    root.add(portGlass);
-    // picture light
-    var picLight = new THREE.SpotLight(0xffe0b0, 2.4, 2.2, 0.55, 0.9, 2);
-    picLight.position.set(PORT.x, PORT.y + 0.44, 0.30);
-    picLight.target.position.set(PORT.x, PORT.y, 0);
-    root.add(picLight, picLight.target);
+    // cable trunk dropping from the ceiling behind the rack
+    root.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.0, 10), M.dark, 2.28, 2.92, 0.18));
 
-    /* ---- legend card beside the board -------------------------------- */
-    var LEG = { x: -1.06, y: 1.30, w: 0.30, h: 0.435 };
-    root.add(mesh(new THREE.BoxGeometry(LEG.w + 0.06, LEG.h + 0.06, 0.035), M.darkBrass, LEG.x, LEG.y, 0.012));
-    var legendMesh = new THREE.Mesh(new THREE.PlaneGeometry(LEG.w, LEG.h),
-      new THREE.MeshStandardMaterial({
-        map: tex(THREE, legendCanvas(), { aniso: 8 }), roughness: 0.6, metalness: 0.0
-      }));
-    legendMesh.position.set(LEG.x, LEG.y, 0.032);
-    root.add(legendMesh);
-
-    /* ---- leather club chairs ----------------------------------------- */
-    function clubChair(x, z, facing) {
-      var g = new THREE.Group();
-      g.position.set(x, 0, z);
-      g.rotation.y = facing;
-
-      g.add(mesh(new THREE.BoxGeometry(0.60, 0.30, 0.56), M.black, 0, 0.17, 0));
-      var seat = mesh(new THREE.BoxGeometry(0.62, 0.16, 0.58), M.leather, 0, 0.40, 0.01);
-      g.add(seat);
-
-      var back = mesh(new THREE.BoxGeometry(0.62, 0.66, 0.15), M.leather, 0, 0.72, -0.24);
-      back.rotation.x = -0.14;
-      g.add(back);
-
-      [-1, 1].forEach(function (s) {
-        var arm = mesh(new THREE.BoxGeometry(0.11, 0.20, 0.58), M.leather, s * 0.255, 0.60, 0.01);
-        g.add(arm);
-        g.add(mesh(new THREE.BoxGeometry(0.07, 0.16, 0.07), M.darkBrass, s * 0.255, 0.13, 0.24));
-        g.add(mesh(new THREE.BoxGeometry(0.07, 0.16, 0.07), M.darkBrass, s * 0.255, 0.13, -0.22));
-      });
-      root.add(g);
-      return g;
-    }
-    clubChair(-2.55, 1.55, 0.75);
-    clubChair(-2.85, 2.62, 0.95);
-
-    /* ---- side table with a whiskey ----------------------------------- */
-    var tbl = new THREE.Group();
-    tbl.position.set(-1.86, 0, 2.06);
-    var top = mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.035, 40), M.panelWood, 0, 0.62, 0);
-    top.receiveShadow = true;
-    tbl.add(top);
-    var tblRing = new THREE.Mesh(new THREE.TorusGeometry(0.265, 0.006, 8, 44), M.brass);
-    tblRing.rotation.x = Math.PI / 2;
-    tblRing.position.y = 0.638;
-    tbl.add(tblRing);
-    tbl.add(mesh(new THREE.CylinderGeometry(0.028, 0.036, 0.60, 14), M.panelWood, 0, 0.31, 0));
-    tbl.add(mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.028, 32), M.panelWood, 0, 0.014, 0));
-    tbl.add(mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.012, 32), M.brass, 0, 0.03, 0));
-    root.add(tbl);
-
-    // cut-crystal tumbler, amber pour, two lumps of ice
-    var whiskey = new THREE.Group();
-    whiskey.position.set(-1.86 + 0.075, 0.638, 2.06 + 0.055);
-    var tumblerMat = new THREE.MeshPhysicalMaterial({
-      color: 0xe8f2ff, roughness: 0.04, metalness: 0.0, transparent: true,
-      opacity: 0.30, envMapIntensity: 2.2, side: THREE.DoubleSide
-    });
-    var cup = new THREE.Mesh(new THREE.CylinderGeometry(0.040, 0.033, 0.098, 28, 1, true), tumblerMat);
-    cup.position.y = 0.049;
-    whiskey.add(cup);
-    var base = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.006, 28), tumblerMat);
-    base.position.y = 0.003;
-    whiskey.add(base);
-    var pour = new THREE.Mesh(new THREE.CylinderGeometry(0.0345, 0.0295, 0.042, 28),
-      new THREE.MeshPhysicalMaterial({
-        color: 0xa9611c, roughness: 0.08, metalness: 0.0, transparent: true,
-        opacity: 0.86, envMapIntensity: 1.6
-      }));
-    pour.position.y = 0.026;
-    whiskey.add(pour);
-    [[0.011, 0.018, 0.012], [-0.013, 0.030, -0.006]].forEach(function (p) {
-      var ice = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.019, 0.019),
-        new THREE.MeshPhysicalMaterial({
-          color: 0xeaf6ff, roughness: 0.02, metalness: 0, transparent: true,
-          opacity: 0.5, envMapIntensity: 2
-        }));
-      ice.position.set(p[0], p[1], p[2]);
-      ice.rotation.set(p[0] * 9, p[1] * 9, p[2] * 9);
-      whiskey.add(ice);
-    });
-    root.add(whiskey);
-
-    /* ---- credenza under the window ----------------------------------- */
-    var cred = new THREE.Group();
-    cred.position.set(2.38, 0, 0.30);
-    cred.add(mesh(new THREE.BoxGeometry(1.90, 0.72, 0.44), M.panelWood, 0, 0.42, 0));
-    cred.add(mesh(new THREE.BoxGeometry(1.96, 0.045, 0.50), M.darkBrass, 0, 0.80, 0));
-    [-0.62, 0.62].forEach(function (dx) {
-      cred.add(mesh(new THREE.BoxGeometry(0.012, 0.46, 0.02), M.darkBrass, dx, 0.42, 0.226));
-      cred.add(mesh(new THREE.SphereGeometry(0.018, 12, 10), M.brass, dx + 0.09, 0.42, 0.23));
-    });
-    [[-0.30, 0.10, 0.30], [-0.12, 0.09, 0.33], [0.34, 0.085, 0.31]].forEach(function (b, bi) {
-      var bottle = new THREE.Mesh(new THREE.CylinderGeometry(b[1], b[1], b[2], 18),
-        new THREE.MeshPhysicalMaterial({
-          color: bi === 1 ? 0x4a2b12 : 0x2c3f2a, roughness: 0.12, metalness: 0.0,
-          transparent: true, opacity: 0.88, envMapIntensity: 1.6
-        }));
-      bottle.position.set(b[0], 0.82 + b[2] / 2, 0.02);
-      cred.add(bottle);
-      var neck = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.10, 12),
-        new THREE.MeshStandardMaterial({ color: 0x1c1a16, roughness: 0.3 }));
-      neck.position.set(b[0], 0.82 + b[2] + 0.05, 0.02);
-      cred.add(neck);
-    });
-    for (var gi = 0; gi < 3; gi++) {
-      var gl = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.021, 0.065, 18, 1, true),
-        new THREE.MeshPhysicalMaterial({
-          color: 0xe8f2ff, roughness: 0.05, transparent: true, opacity: 0.26,
-          envMapIntensity: 2, side: THREE.DoubleSide
-        }));
-      gl.position.set(0.66 + gi * 0.09, 0.855, 0.10);
-      cred.add(gl);
-    }
-    root.add(cred);
-
-    /* ---- darts ------------------------------------------------------- */
+    /* ---- darts -------------------------------------------------------- */
     var flightMat = new THREE.MeshStandardMaterial({
-      color: 0xd8483a, roughness: 0.5, metalness: 0.05, side: THREE.DoubleSide,
-      emissive: 0x5a140d, emissiveIntensity: 0.8
+      color: 0xff3546, roughness: 0.42, metalness: 0.25, side: THREE.DoubleSide,
+      emissive: 0x6e0a14, emissiveIntensity: 0.9
     });
     var flightMatAlt = new THREE.MeshStandardMaterial({
-      color: 0xe8c78a, roughness: 0.45, metalness: 0.1, side: THREE.DoubleSide,
-      emissive: 0x50401e, emissiveIntensity: 0.7
+      color: 0x9fe8ff, roughness: 0.38, metalness: 0.3, side: THREE.DoubleSide,
+      emissive: 0x1d5568, emissiveIntensity: 0.9
     });
     var TIP_LEN = 0.026;
     var DART_SCALE = 1.32;
 
     function makeDart(alt) {
       var outer = new THREE.Group();
-      var body = new THREE.Group();          // roll around the dart axis
+      var body = new THREE.Group();
       outer.add(body);
 
       var tip = new THREE.Mesh(new THREE.ConeGeometry(0.0018, 0.026, 10), M.steel);
@@ -1230,17 +1241,18 @@ window.DelayDarioLounge = (function () {
       tip.position.y = -0.013;
       body.add(tip);
 
-      var barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.0044, 0.0050, 0.044, 14), M.brass);
+      var barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.0044, 0.0050, 0.044, 14),
+        new THREE.MeshStandardMaterial({ color: 0x8d9aa4, roughness: 0.26, metalness: 1.0 }));
       barrel.position.y = 0.022;
       barrel.castShadow = true;
       body.add(barrel);
 
-      var knurl = new THREE.Mesh(new THREE.CylinderGeometry(0.0048, 0.0048, 0.012, 14), M.darkBrass);
+      var knurl = new THREE.Mesh(new THREE.CylinderGeometry(0.0049, 0.0049, 0.010, 14), M.redMetal);
       knurl.position.y = 0.024;
       body.add(knurl);
 
       var shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0017, 0.0020, 0.032, 10),
-        new THREE.MeshStandardMaterial({ color: 0x2f2a24, roughness: 0.4, metalness: 0.2 }));
+        new THREE.MeshStandardMaterial({ color: 0x14191e, roughness: 0.4, metalness: 0.4 }));
       shaft.position.y = 0.058;
       body.add(shaft);
 
@@ -1251,13 +1263,12 @@ window.DelayDarioLounge = (function () {
         fin.rotation.y = fi * Math.PI / 2;
         fin.castShadow = true;
         var pivot = new THREE.Group();
-        pivot.rotation.y = 0;
         pivot.add(fin);
         body.add(pivot);
       }
 
       outer.rotation.x = Math.PI / 2;
-      outer.scale.setScalar(DART_SCALE);   // legible on a dark board without looking cartoonish
+      outer.scale.setScalar(DART_SCALE);
       body.rotation.y = 0.5 + Math.random() * 0.8;
       return outer;
     }
@@ -1276,17 +1287,15 @@ window.DelayDarioLounge = (function () {
       return d;
     }
 
-    function dartCount() { return live.length; }
-
     function clearDarts() {
       live.forEach(function (d) {
         dartsGroup.remove(d);
-        d.traverse(function (o) {
-          if (o.geometry) o.geometry.dispose();
-        });
+        d.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
       });
       live.length = 0;
     }
+
+    function dartCount() { return live.length; }
 
     /* ---- camera rig + api -------------------------------------------- */
     var raycaster = new THREE.Raycaster();
@@ -1352,8 +1361,15 @@ window.DelayDarioLounge = (function () {
 
     function render(t) {
       if (!reduce) {
-        rainTex.offset.y = (-(t * 0.000035) % 1 + 1) % 1;
-        rainTex.offset.x = Math.sin(t * 0.00006) * 0.02;
+        tickerTex.offset.x = (-(t * 0.00006) % 1 + 1) % 1;
+        ledTex1.offset.y = (t * 0.000012) % 0.05;
+        ledTex2.offset.y = (-(t * 0.000016) % 0.05 + 0.05) % 0.05;
+        for (var i = 0; i < statusDots.length; i++) {
+          statusDots[i].visible = (((t * 0.001) | 0) + i) % 3 !== 0;
+        }
+        for (var j = 0; j < rackLights.length; j++) {
+          rackLights[j].visible = ((((t * 0.0014) | 0) + j) % 4) !== 0;
+        }
       }
       renderer.render(scene, camera);
     }
@@ -1386,4 +1402,3 @@ window.DelayDarioLounge = (function () {
 
   return { Model: Model, build: build };
 })();
-
