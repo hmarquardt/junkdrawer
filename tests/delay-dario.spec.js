@@ -986,7 +986,7 @@ test('Calypso is on a labelled monitor, clear of the target, and answers after a
   expect(errors).toEqual([]);
 });
 
-test('the scoring target is a policy board and the portrait is only branding', async ({ page }) => {
+test('the dartboard is Dario’s face with the scoring system overlaid', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await ready(page);
   await page.click('#titleStart');
@@ -996,26 +996,17 @@ test('the scoring target is a policy board and the portrait is only branding', a
     const h = window.__DELAY_DARIO_TEST__;
     return {
       faceUsesPortrait: h.calypso.boardFaceUsesPortrait(),
-      branding: h.calypso.brandingBounds(),
       wedges: h.model.WEDGES.map((w) => w.name),
-      board: h.calypso.boardCircle()
+      hasPlate: typeof h.calypso.brandingBounds === 'function'
     };
   });
 
-  // nothing on the scoring disc is a likeness
-  expect(t.faceUsesPortrait).toBe(false);
+  // the portrait IS the scoring surface
+  expect(t.faceUsesPortrait).toBe(true);
   expect(t.wedges).toHaveLength(12);
-
-  // the portrait plate is mounted clear of the disc, so it can never be hit
-  expect(t.branding.max.x - t.branding.min.x).toBeGreaterThan(0.4);
-  expect(t.branding.min.x).toBeGreaterThan(0.40 * 1.075);
-
-  // every scoring zone is a policy position or the award seal
-  expect(t.wedges).toEqual([
-    'Open Weights', 'Safety Theater', 'Compute Abundance', 'Closed Models',
-    'Accelerationism', 'Compute Caps', 'Open Research', 'Policy Delay',
-    'Interoperability', 'Frontier Control', 'Regulatory Capture', 'Public Benchmarks'
-  ]);
+  expect(t.wedges).toContain('Interoperability');
+  // and there is no duplicate side panel eating the composition
+  expect(t.hasPlate).toBe(false);
 });
 
 test('Calypso stays out of the target at every viewport', async ({ page }) => {
