@@ -986,6 +986,38 @@ test('Calypso is on a labelled monitor, clear of the target, and answers after a
   expect(errors).toEqual([]);
 });
 
+test('the scoring target is a policy board and the portrait is only branding', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await ready(page);
+  await page.click('#titleStart');
+  await startRound(page);
+
+  const t = await page.evaluate(() => {
+    const h = window.__DELAY_DARIO_TEST__;
+    return {
+      faceUsesPortrait: h.calypso.boardFaceUsesPortrait(),
+      branding: h.calypso.brandingBounds(),
+      wedges: h.model.WEDGES.map((w) => w.name),
+      board: h.calypso.boardCircle()
+    };
+  });
+
+  // nothing on the scoring disc is a likeness
+  expect(t.faceUsesPortrait).toBe(false);
+  expect(t.wedges).toHaveLength(12);
+
+  // the portrait plate is mounted clear of the disc, so it can never be hit
+  expect(t.branding.max.x - t.branding.min.x).toBeGreaterThan(0.4);
+  expect(t.branding.min.x).toBeGreaterThan(0.40 * 1.075);
+
+  // every scoring zone is a policy position or the award seal
+  expect(t.wedges).toEqual([
+    'Open Weights', 'Safety Theater', 'Compute Abundance', 'Closed Models',
+    'Accelerationism', 'Compute Caps', 'Open Research', 'Policy Delay',
+    'Interoperability', 'Frontier Control', 'Regulatory Capture', 'Public Benchmarks'
+  ]);
+});
+
 test('Calypso stays out of the target at every viewport', async ({ page }) => {
   for (const vp of [{ width: 320, height: 720 }, { width: 390, height: 844 },
     { width: 768, height: 1024 }, { width: 1024, height: 768 }, { width: 1440, height: 900 }]) {
