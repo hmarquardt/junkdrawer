@@ -923,6 +923,228 @@ test('back to title restores the title screen and keeps the scorecard intact', a
   expect(s.dartsLeft).toBe(5);
 });
 
+/* ------------------------------------------------------------------ *
+ * 13. Calypso, the paddock advisor
+ * ------------------------------------------------------------------ */
+test('Calypso stands clear of the target and narrates every throw', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await ready(page);
+  await page.click('#titleStart');
+  await startRound(page);
+
+  const horse = await page.evaluate(() => {
+    const t = window.__DELAY_DARIO_TEST__;
+    return {
+      present: t.calypso.present(),
+      bounds: t.calypso.bounds(),
+      rect: t.calypso.screenRect(),
+      board: t.calypso.boardCircle(),
+      speaks: t.calypso.speaks(),
+      line: t.calypso.line()
+    };
+  });
+  expect(horse.present).toBe(true);
+
+  /* World space: the bust ends at x < -0.47 while the scoring disc spans
+   * x = ±0.47, so it cannot cover a playable target. */
+  const boardEdge = 0.40 * 1.075;
+  expect(horse.bounds.max.x).toBeLessThan(-boardEdge);
+
+  /* Screen space: the projected bust must not touch the projected disc. */
+  const { rect, board } = horse;
+  const nx = Math.max(rect.left, Math.min(board.cx, rect.right));
+  const ny = Math.max(rect.top, Math.min(board.cy, rect.bottom));
+  const gap = Math.hypot(board.cx - nx, board.cy - ny) - board.r;
+  expect(gap).toBeGreaterThan(0);
+
+  // and she is actually visible in the desktop composition
+  const stageBox = await page.locator('#stage').boundingBox();
+  expect(rect.left).toBeLessThan(stageBox.width);
+  expect(rect.right).toBeGreaterThan(0);
+  expect(rect.bottom - rect.top).toBeGreaterThan(60);
+
+  // the panel is attributed to her, and a throw makes her talk
+  await expect(page.locator('.calypsoId')).toContainText('Calypso');
+  const spokeBefore = horse.speaks;
+  await throwWedge(page, 0, 'treble');
+  const after = await page.evaluate(() => ({
+    speaks: window.__DELAY_DARIO_TEST__.calypso.speaks(),
+    line: window.__DELAY_DARIO_TEST__.calypso.line()
+  }));
+  expect(after.speaks).toBeGreaterThan(spokeBefore);
+  expect(after.line.length).toBeGreaterThan(20);
+  await expect(page.locator('#commentary')).toHaveText(after.line);
+
+  expect(errors).toEqual([]);
+});
+
+test('Calypso stays out of the target at every viewport', async ({ page }) => {
+  for (const vp of [{ width: 320, height: 720 }, { width: 390, height: 844 },
+    { width: 768, height: 1024 }, { width: 1024, height: 768 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(vp);
+    await ready(page);
+    await page.click('#titleStart');
+    await startRound(page);
+    await page.waitForTimeout(200);
+
+    const r = await page.evaluate(() => {
+      const t = window.__DELAY_DARIO_TEST__;
+      return { rect: t.calypso.screenRect(), board: t.calypso.boardCircle() };
+    });
+    const { rect, board } = r;
+    const nx = Math.max(rect.left, Math.min(board.cx, rect.right));
+    const ny = Math.max(rect.top, Math.min(board.cy, rect.bottom));
+    const gap = Math.hypot(board.cx - nx, board.cy - ny) - board.r;
+    expect(gap, vp.width + 'x' + vp.height).toBeGreaterThan(0);
+  }
+});
+
+/* ------------------------------------------------------------------ *
+ * 14. Sound behaviour: horse foley follows the outcome, mute is mute
+ * ------------------------------------------------------------------ */
+test('horse sound effects follow the result and silence stays silent', async ({ page }) => {
+  await ready(page);
+  await page.click('#titleStart');
+  await startRound(page);
+
+  expect(await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.on())).toBe(true);
+
+  await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.clear());
+  await throwWedge(page, 0, 'treble');        // Open Weights treble: +75
+  let ev = await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.events());
+  expect(ev).toContain('thunk');
+  expect(ev).toContain('whinny');
+
+  await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.clear());
+  await throwWedge(page, 1, 'single');        // Safety Theater: negative
+  ev = await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.events());
+  expect(ev).toContain('snort');
+
+  // muted: not a single sound may be played, not even the landing thunk
+  await page.click('#btnSound');
+  expect(await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.on())).toBe(false);
+  await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.clear());
+  await throwWedge(page, 2, 'double');
+  expect(await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.events())).toEqual([]);
+
+  // unmuted: the stable is audible again
+  await page.click('#btnSound');
+  await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.clear());
+  await throwWedge(page, 4, 'treble');
+  ev = await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.events());
+  expect(ev).toContain('whinny');
+  expect(ev).toContain('chordUp');
+});
+
+/* ------------------------------------------------------------------ *
+ * 15. Mobile acceptance: real obstruction, real HUD overlap
+ *
+ * The horizontal-overflow test above passes happily while a legend covers the
+ * whole board. This one hit-tests the playable disc through elementFromPoint
+ * and measures the actual HUD boxes against the stage.
+ * ------------------------------------------------------------------ */
+async function boardOnScreen(page) {
+  return page.evaluate(() => {
+    const t = window.__DELAY_DARIO_TEST__;
+    const cv = document.querySelector('#stage canvas');
+    const stage = document.getElementById('stage');
+    const c = cv.getBoundingClientRect();
+    const s = stage.getBoundingClientRect();
+    const b = t.calypso.boardCircle();
+    return {
+      canvas: { left: c.left, top: c.top, right: c.right, bottom: c.bottom },
+      stage: { left: s.left, top: s.top, right: s.right, bottom: s.bottom },
+      board: { cx: c.left + b.cx, cy: c.top + b.cy, r: b.r }
+    };
+  });
+}
+
+test('mobile: the board is unobstructed and no HUD panel overlaps another', async ({ page }) => {
+  for (const vp of [{ width: 390, height: 844 }, { width: 320, height: 720 }]) {
+    await page.setViewportSize(vp);
+    await ready(page);
+    await page.click('#titleStart');
+    await startRound(page);
+    await page.evaluate(() => document.getElementById('stage').scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(260);
+
+    const geo = await boardOnScreen(page);
+    expect(geo.board.r, vp.width + 'px board radius').toBeGreaterThan(60);
+
+    /* 1. Only the canvas, the aim reticle and the score floaters may live
+     *    inside the stage during play. */
+    const intruders = await page.evaluate(() => {
+      const stage = document.getElementById('stage');
+      return Array.from(stage.children)
+        .filter((el) => {
+          if (el.tagName === 'CANVAS' || el.id === 'reticle' || el.id === 'floaters') return false;
+          if (el.hidden) return false;
+          return getComputedStyle(el).display !== 'none';
+        })
+        .map((el) => el.id || el.className);
+    });
+    expect(intruders, vp.width + 'px stage children').toEqual([]);
+
+    /* 2. Nothing but the canvas answers a hit test anywhere on the disc. */
+    const probes = await page.evaluate(({ board, canvas }) => {
+      const pts = [[0, 0]];
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        pts.push([Math.cos(a) * board.r * 0.55, Math.sin(a) * board.r * 0.55]);
+        pts.push([Math.cos(a) * board.r * 0.92, Math.sin(a) * board.r * 0.92]);
+      }
+      const out = [];
+      for (const [dx, dy] of pts) {
+        const x = board.cx + dx;
+        const y = board.cy + dy;
+        if (x < canvas.left + 1 || x > canvas.right - 1) continue;
+        if (y < canvas.top + 1 || y > canvas.bottom - 1) continue;
+        if (y < 0 || y > window.innerHeight - 1) continue;
+        const el = document.elementFromPoint(x, y);
+        out.push(el ? el.tagName : 'null');
+      }
+      return out;
+    }, geo);
+    expect(probes.length, vp.width + 'px probes inside the disc').toBeGreaterThanOrEqual(9);
+    probes.forEach((tag) => expect(tag).toBe('CANVAS'));
+
+    /* 3. Every supplementary panel sits below the stage and none overlaps
+     *    another — measured, not assumed. */
+    const layout = await page.evaluate(() => {
+      const box = (el) => {
+        const r = el.getBoundingClientRect();
+        return { name: el.id || el.className, left: r.left, top: r.top, right: r.right, bottom: r.bottom,
+          w: r.width, h: r.height };
+      };
+      return {
+        stage: box(document.getElementById('stage')),
+        boxes: Array.from(document.querySelectorAll('.hud .panel, .actionbar')).map(box)
+      };
+    });
+
+    expect(layout.boxes).toHaveLength(5);
+    for (const b of layout.boxes) {
+      expect(b.w, b.name + ' width').toBeGreaterThan(150);
+      expect(b.h, b.name + ' height').toBeGreaterThan(10);
+      expect(b.top, b.name + ' must clear the board').toBeGreaterThan(layout.stage.bottom - 1);
+    }
+    for (let i = 0; i < layout.boxes.length; i++) {
+      for (let j = i + 1; j < layout.boxes.length; j++) {
+        const a = layout.boxes[i], b = layout.boxes[j];
+        const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        const overlap = Math.max(0, ox) * Math.max(0, oy);
+        expect(overlap, a.name + ' overlaps ' + b.name).toBe(0);
+      }
+    }
+
+    // 4. The board is not clipped out of the stage either.
+    expect(geo.board.cx - geo.board.r).toBeGreaterThanOrEqual(geo.stage.left - 1);
+    expect(geo.board.cx + geo.board.r).toBeLessThanOrEqual(geo.stage.right + 1);
+  }
+});
+
 test('field notes explain controls, scoring and the satire boundary', async ({ page }) => {
   await ready(page);
   await expect(page.locator('#notes')).not.toHaveAttribute('open', '');

@@ -93,6 +93,15 @@ async function throwBull(page) {
   await page.screenshot({ path: playShot });
   console.log('wrote ' + playShot);
 
+  /* On phones the whole HUD sits below the board, so a viewport shot cannot
+   * show Calypso's panel. A full-page capture is the only honest proof that
+   * the stacked layout carries her advice without covering the target. */
+  if (W <= 820) {
+    const hudShot = path.join(OUT, '7-mobile-hud-' + W + '.png');
+    await page.screenshot({ path: hudShot, fullPage: true });
+    console.log('wrote ' + hudShot);
+  }
+
   const s = await snap(page);
   console.log('state: phase=' + s.phase + ' influence=' + s.influence +
     ' dartsLeft=' + s.dartsLeft);

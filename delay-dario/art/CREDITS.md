@@ -28,6 +28,15 @@ CC BY 2.0 requires attribution. If any derived portrait ships publicly, the page
 must carry credit — for example a line in the footer or an "Art credits" note:
 *"Portrait derived from photography by TechCrunch (CC BY 2.0)."*
 
+## Calypso (Operation Calypso addendum)
+
+The paddock advisor is not artwork and has no licence to chase. She is
+generated at runtime by `delay-dario/lounge.js` from primitives — a bronze head,
+a comms headset, an ident plate drawn into a canvas texture — and every sound
+she makes is synthesised live with WebAudio. No image, audio file, font or model
+was added to the repository for her. Nothing about her touches the scoring
+model, the hit geometry or the portrait plate.
+
 ## How the assets are made
 
 - `tools/make-portrait-art.cjs` — calls an image-generation model with the

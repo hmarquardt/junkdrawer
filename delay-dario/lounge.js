@@ -315,7 +315,55 @@ window.DelayDarioLounge = (function () {
     /* --- policy ring labels ------------------------------------------
      * Name and value share one plate in the outer band, so every scoring zone
      * stays identifiable over the photographic portrait without parking a
-     * number on the face. */
+     * number on the face.
+     *
+     * The plate has to live inside its own 30° wedge. A label wider than the
+     * chord at that radius bleeds across the dividers or gets sliced by the
+     * board's rim, which is exactly what happened to INTEROPERABILITY and
+     * PUBLIC BENCHMARKS. Names wrap at spaces; a word that still cannot fit is
+     * set smaller, and the few long ones ride slightly outboard where the arc
+     * is wider. Nothing is ever hyphenated or clipped. */
+    var NAME_FAMILY = '"Helvetica Neue", Arial, sans-serif';
+    var MONO_FAMILY = 'ui-monospace, "SF Mono", Menlo, monospace';
+    var NAME_R = 0.788;        // plate centre as a fraction of the board radius
+    var NAME_R_LONG = 0.826;   // long names sit where the wedge is widest
+    var MIN_FONT = S * 0.0148;
+
+    /* usable straight width inside a 30° wedge at a given radius, with the
+     * plate's own padding already reserved so the backing box cannot bleed
+     * across a divider either */
+    function chordAt(frac) {
+      return 2 * (frac * Rp) * Math.sin(STEP / 2) * 0.90 - S * 0.036;
+    }
+
+    function measureName(text, px) {
+      g.font = 'bold ' + px + 'px ' + NAME_FAMILY;
+      return g.measureText(text).width;
+    }
+
+    /* Wrap at spaces only. Hyphenating a policy name ("REGULATOR-Y") is worse
+     * than setting it smaller, so the type is reduced until the longest single
+     * word fits its own wedge and the rest wraps normally. */
+    function layoutLabel(name, px, limit) {
+      var words = name.toUpperCase().split(/\s+/);
+      var lines = [], line = '';
+      words.forEach(function (word) {
+        var next = line ? line + ' ' + word : word;
+        if (line && measureName(next, px) > limit) { lines.push(line); line = word; }
+        else line = next;
+      });
+      if (line) lines.push(line);
+      return lines;
+    }
+
+    function longestWord(name, px) {
+      var w = 0;
+      name.toUpperCase().split(/\s+/).forEach(function (word) {
+        w = Math.max(w, measureName(word, px));
+      });
+      return w;
+    }
+
     WEDGES.forEach(function (wd, li) {
       var a = angleOfWedge(li);
       var flip = Math.sin(a) < 0;
@@ -325,24 +373,38 @@ window.DelayDarioLounge = (function () {
       g.textAlign = 'center';
       g.textBaseline = 'middle';
 
-      var words = wd.name.toUpperCase().split(' ');
-      var lines = [], line = '';
-      words.forEach(function (word) {
-        if ((line + ' ' + word).trim().length > 11 && line) { lines.push(line); line = word; }
-        else line = (line ? line + ' ' : '') + word;
-      });
-      if (line) lines.push(line);
+      var rFrac = NAME_R;
+      var limit = chordAt(rFrac);
+      var baseFont = Math.round(S * 0.0268);
+      var nameFont = baseFont;
 
-      var nameR = (flip ? -1 : 1) * 0.788 * Rp;
-      var nameFont = Math.round(S * 0.0268);
-      var lineH = S * 0.0322;
+      // the longest single word decides the size: shrink until it fits the wedge
+      var longest = longestWord(wd.name, nameFont);
+      if (longest > limit) {
+        rFrac = NAME_R_LONG;
+        limit = chordAt(rFrac);
+        nameFont = Math.max(Math.round(MIN_FONT),
+          Math.min(baseFont, Math.floor(baseFont * limit / longest)));
+      }
+      var lines = layoutLabel(wd.name, nameFont, limit);
+
+      // a wrapped line can still overflow; give it one measured trim
+      var widest = 0;
+      lines.forEach(function (ln) { widest = Math.max(widest, measureName(ln, nameFont)); });
+      if (widest > limit) {
+        nameFont = Math.max(Math.round(MIN_FONT),
+          Math.min(nameFont, Math.floor(nameFont * limit / widest)));
+        lines = layoutLabel(wd.name, nameFont, limit);
+      }
+
+      var nameR = (flip ? -1 : 1) * rFrac * Rp;
+      var lineH = nameFont * 1.24;
       var valFont = Math.round(S * 0.030);
       var value = (wd.sign > 0 ? '+' : '') + wd.value;
 
-      g.font = 'bold ' + valFont + 'px ui-monospace, "SF Mono", Menlo, monospace';
+      g.font = 'bold ' + valFont + 'px ' + MONO_FAMILY;
       var plateW = g.measureText(value).width;
-      g.font = 'bold ' + nameFont + 'px "Helvetica Neue", Arial, sans-serif';
-      lines.forEach(function (ln) { plateW = Math.max(plateW, g.measureText(ln).width); });
+      lines.forEach(function (ln) { plateW = Math.max(plateW, measureName(ln, nameFont)); });
 
       var rows = lines.length + 1;
       var plateH = lineH * rows;
@@ -354,13 +416,13 @@ window.DelayDarioLounge = (function () {
 
       g.shadowColor = 'rgba(0,0,0,0.95)';
       g.shadowBlur = 14;
-      g.font = 'bold ' + nameFont + 'px "Helvetica Neue", Arial, sans-serif';
+      g.font = 'bold ' + nameFont + 'px ' + NAME_FAMILY;
       g.fillStyle = wd.sign > 0 ? 'rgba(206,246,255,0.97)' : 'rgba(255,198,206,0.97)';
       lines.forEach(function (ln, j) {
         g.fillText(ln, nameR, (j - rows / 2 + 0.5) * lineH);
       });
 
-      g.font = 'bold ' + valFont + 'px ui-monospace, "SF Mono", Menlo, monospace';
+      g.font = 'bold ' + valFont + 'px ' + MONO_FAMILY;
       g.fillStyle = wd.sign > 0 ? 'rgba(150,240,255,0.97)' : 'rgba(255,120,138,0.97)';
       g.fillText(value, nameR, (rows / 2 - 0.5) * lineH);
       g.shadowBlur = 0;
@@ -646,6 +708,31 @@ window.DelayDarioLounge = (function () {
     g.fillStyle = 'rgba(255,90,110,0.92)';
     g.font = 'bold 26px ui-monospace, "SF Mono", Menlo, monospace';
     g.fillText(lines[1], 54, 164);
+    return c;
+  }
+
+  /* Calypso's nameplate: the advisory feed's ident strip. */
+  function calypsoPlateCanvas() {
+    var W = 512, H = 128;
+    var c = canvas2d(W, H), g = c.getContext('2d');
+    g.fillStyle = '#05090d';
+    g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(99,226,255,0.16)';
+    g.fillRect(0, 0, W, 3);
+    g.fillStyle = 'rgba(99,226,255,0.10)';
+    g.fillRect(0, H - 3, W, 3);
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.fillStyle = 'rgba(232,250,255,0.97)';
+    g.font = 'bold 46px "Helvetica Neue", Arial, sans-serif';
+    g.fillText('CALYPSO', 22, 46);
+    g.fillStyle = 'rgba(255,90,110,0.95)';
+    g.font = 'bold 22px ui-monospace, "SF Mono", Menlo, monospace';
+    g.fillText('PADDOCK ADVISOR', 24, 92);
+    g.fillStyle = 'rgba(150,240,255,0.9)';
+    g.fillRect(W - 54, 40, 30, 4);
+    g.fillRect(W - 54, 52, 30, 4);
+    g.fillRect(W - 54, 64, 18, 4);
     return c;
   }
 
@@ -1160,6 +1247,7 @@ window.DelayDarioLounge = (function () {
           rackLights[j].visible = ((((t * 0.0014) | 0) + j) % 4) !== 0;
         }
       }
+      calypsoTick(t);
       renderer.render(scene, camera);
     }
 
@@ -1188,6 +1276,195 @@ window.DelayDarioLounge = (function () {
     shell.visible = false;
     root.add(shell);
 
+    /* ---- Calypso: the paddock advisor --------------------------------
+     * A horse head in a comms headset, mounted on the monolith margin beside
+     * the target, the way a commentary feed would be piped into the room.
+     *
+     * She is deliberately not a floor-standing figure. The aimed camera sits
+     * level with the bull with 45° of vertical field, so anything standing on
+     * the floor at the board's depth is cropped at the chest and reads as a
+     * mistake. A wall bust stays whole at ~210px and — measured in world
+     * space — never reaches the playable target: her rightmost point is
+     * 0.67 m from centre while the double ring ends at 0.47 m.
+     * ------------------------------------------------------------------ */
+    var calypso = new THREE.Group();
+    calypso.position.set(-0.82, CENTER_Y + 0.02, 0.318);
+    calypso.rotation.y = 0.18;
+    root.add(calypso);
+
+    // a display spot so the bust reads against the dark panelling
+    var calypsoLight = new THREE.PointLight(0xbfe9ff, 1.7, 1.4, 2);
+    calypsoLight.position.set(-0.72, 1.96, 0.86);
+    root.add(calypsoLight);
+
+    /* aged bronze, so she reads as a trophy on the wall and not as a lamp */
+    var coatMat = new THREE.MeshStandardMaterial({
+      color: 0x77603a, roughness: 0.42, metalness: 0.72, envMapIntensity: 1.0
+    });
+    var coatDark = new THREE.MeshStandardMaterial({
+      color: 0x52401f, roughness: 0.52, metalness: 0.66, envMapIntensity: 0.9
+    });
+    var maneMat = new THREE.MeshStandardMaterial({ color: 0x3b2a14, roughness: 0.7, metalness: 0.45 });
+    var tackMat = new THREE.MeshStandardMaterial({ color: 0x1b232a, roughness: 0.4, metalness: 0.8 });
+    var glowCyan = new THREE.MeshBasicMaterial({ color: 0x9ff2ff, toneMapped: false });
+    var glowRed = new THREE.MeshBasicMaterial({ color: 0x8f1a26, toneMapped: false });
+
+    // backplate, trim rails and the ident strip
+    calypso.add(noShadow(mesh(new THREE.BoxGeometry(0.31, 0.42, 0.014), M.obsidian, 0, 0, 0)));
+    calypso.add(noShadow(mesh(new THREE.BoxGeometry(0.318, 0.012, 0.017), M.steel, 0, 0.209, 0.001)));
+    calypso.add(noShadow(mesh(new THREE.BoxGeometry(0.318, 0.012, 0.017), M.steel, 0, -0.209, 0.001)));
+    calypso.add(noShadow(mesh(new THREE.BoxGeometry(0.005, 0.40, 0.016), glowRed, -0.152, 0, 0.001)));
+    var calypsoPlate = noShadow(new THREE.Mesh(new THREE.PlaneGeometry(0.25, 0.0625),
+      new THREE.MeshBasicMaterial({ map: tex(THREE, calypsoPlateCanvas()), toneMapped: false })));
+    calypsoPlate.position.set(0, -0.186, 0.009);
+    calypso.add(calypsoPlate);
+
+    // neck: a tapered bronze column leaning toward the board
+    var neck = mesh(new THREE.CylinderGeometry(0.031, 0.043, 0.155, 14), coatMat, 0.026, -0.072, 0.012);
+    neck.rotation.z = -0.20;
+    calypso.add(neck);
+    var maneNeck = mesh(new THREE.BoxGeometry(0.020, 0.14, 0.014), maneMat, -0.006, -0.068, 0.007);
+    maneNeck.rotation.z = -0.20;
+    calypso.add(maneNeck);
+
+    /* The head is built in profile facing the board — long face, high ears,
+     * mane down the back of the neck — because a horse seen head-on is a
+     * brown circle with two dots. The pivot lets her nod while she talks. */
+    var head = new THREE.Group();
+    head.position.set(-0.012, 0.060, 0.038);
+    head.rotation.set(-0.04, 0.30, 0);
+    head.scale.setScalar(1.12);
+    calypso.add(head);
+
+    var skull = mesh(new THREE.SphereGeometry(0.044, 20, 14), coatMat, 0, 0, 0);
+    skull.scale.set(1.05, 1.0, 0.92);
+    head.add(skull);
+
+    var cheek = mesh(new THREE.SphereGeometry(0.040, 18, 12), coatDark, 0.008, -0.026, 0.004);
+    cheek.scale.set(1.15, 0.90, 0.92);
+    head.add(cheek);
+
+    // the long face, tapering to the muzzle
+    var bridge = mesh(new THREE.CylinderGeometry(0.021, 0.033, 0.110, 14), coatMat, 0.048, -0.028, 0.002);
+    bridge.rotation.z = -2.09;
+    head.add(bridge);
+
+    var nose = mesh(new THREE.SphereGeometry(0.026, 16, 12), coatDark, 0.092, -0.056, 0.002);
+    nose.scale.set(1.0, 0.84, 0.92);
+    head.add(nose);
+
+    var chin = mesh(new THREE.SphereGeometry(0.015, 12, 10), coatDark, 0.080, -0.072, 0.002);
+    chin.scale.set(1.1, 0.85, 0.9);
+    head.add(chin);
+
+    var earL = mesh(new THREE.ConeGeometry(0.011, 0.048, 8), coatMat, -0.018, 0.048, -0.016);
+    earL.rotation.set(-0.08, 0, 0.46);
+    head.add(earL);
+    var earR = mesh(new THREE.ConeGeometry(0.011, 0.046, 8), coatMat, -0.012, 0.046, 0.016);
+    earR.rotation.set(0.08, 0, 0.46);
+    head.add(earR);
+
+    // one flat mane strip hugging the back of the neck
+    var maneHead = mesh(new THREE.BoxGeometry(0.012, 0.070, 0.016), maneMat, -0.028, -0.020, 0);
+    maneHead.rotation.z = 0.42;
+    head.add(maneHead);
+
+    var eye = noShadow(mesh(new THREE.SphereGeometry(0.0072, 12, 10), glowCyan, 0.008, 0.014, 0.032));
+    eye.scale.set(1, 1, 0.7);
+    head.add(eye);
+
+    /* comms headset: a thin earpiece over the near ear, boom to the muzzle */
+    var band = noShadow(mesh(new THREE.TorusGeometry(0.021, 0.0032, 8, 20), tackMat, 0.002, 0.016, 0.030));
+    head.add(band);
+    var boom = mesh(new THREE.CylinderGeometry(0.0028, 0.0028, 0.090, 8), tackMat, 0.050, -0.014, 0.030);
+    boom.rotation.z = -2.14;
+    head.add(boom);
+    var micTip = noShadow(mesh(new THREE.SphereGeometry(0.0072, 10, 8), glowCyan, 0.090, -0.028, 0.030));
+    head.add(micTip);
+
+    // talking meter down the right edge of the plate
+    var eqBars = [];
+    for (var eb = 0; eb < 3; eb++) {
+      var bar = noShadow(mesh(new THREE.BoxGeometry(0.008, 0.018, 0.006), glowCyan,
+        0.130, -0.132 + eb * 0.030, 0.010));
+      bar.scale.y = 0.4;
+      calypso.add(bar);
+      eqBars.push(bar);
+    }
+    var calypsoStatus = noShadow(mesh(new THREE.SphereGeometry(0.007, 10, 8), glowCyan, -0.118, 0.166, 0.010));
+    calypso.add(calypsoStatus);
+
+    var calypsoSpeakUntil = 0;
+    function calypsoSpeak() { calypsoSpeakUntil = performance.now() + 2600; }
+
+    function calypsoTick(t) {
+      if (reduce) {
+        for (var b = 0; b < eqBars.length; b++) eqBars[b].scale.y = 0.3;
+        return;
+      }
+      var speaking = t < calypsoSpeakUntil;
+      var nod = Math.sin(t * (speaking ? 0.0072 : 0.0011));
+      head.rotation.x = -0.04 + nod * (speaking ? 0.085 : 0.018);
+      head.rotation.y = 0.30 + Math.sin(t * 0.00062) * 0.055;
+      earL.rotation.z = 0.40 + (speaking ? Math.abs(Math.sin(t * 0.011)) * 0.20 : 0.02);
+      micTip.scale.setScalar(speaking ? 1 + 0.3 * Math.sin(t * 0.014) : 1);
+      calypsoStatus.material = speaking ? glowCyan : glowRed;
+      for (var i = 0; i < eqBars.length; i++) {
+        eqBars[i].scale.y = speaking
+          ? 0.45 + Math.abs(Math.sin(t * 0.0058 + i * 1.7)) * 1.05
+          : 0.20 + Math.abs(Math.sin(t * 0.0014 + i)) * 0.18;
+      }
+    }
+
+    var calypsoBox = new THREE.Box3();
+    var calypsoCorner = new THREE.Vector3();
+
+    /* World-space bounds of the bust: the test suite asserts these stay clear
+     * of the scoring cylinder rather than trusting a comment. */
+    function calypsoBounds() {
+      calypso.updateWorldMatrix(true, true);
+      calypsoBox.setFromObject(calypso);
+      return {
+        min: { x: calypsoBox.min.x, y: calypsoBox.min.y, z: calypsoBox.min.z },
+        max: { x: calypsoBox.max.x, y: calypsoBox.max.y, z: calypsoBox.max.z }
+      };
+    }
+
+    function calypsoScreenRect() {
+      calypso.updateWorldMatrix(true, true);
+      calypsoBox.setFromObject(calypso);
+      var el = renderer.domElement;
+      var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (var xi = 0; xi < 2; xi++) {
+        for (var yi = 0; yi < 2; yi++) {
+          for (var zi = 0; zi < 2; zi++) {
+            calypsoCorner.set(xi ? calypsoBox.max.x : calypsoBox.min.x,
+              yi ? calypsoBox.max.y : calypsoBox.min.y,
+              zi ? calypsoBox.max.z : calypsoBox.min.z).project(camera);
+            var px = (calypsoCorner.x + 1) * 0.5 * el.clientWidth;
+            var py = (1 - calypsoCorner.y) * 0.5 * el.clientHeight;
+            if (px < minX) minX = px;
+            if (px > maxX) maxX = px;
+            if (py < minY) minY = py;
+            if (py > maxY) maxY = py;
+          }
+        }
+      }
+      return { left: minX, top: minY, right: maxX, bottom: maxY };
+    }
+
+    /* The playable disc on screen, for obstruction tests. */
+    function boardScreenCircle() {
+      var c = project(0, 0);
+      var edge = project(R * 1.075, 0);
+      var edgeV = project(0, R * 1.075);
+      return {
+        cx: c.x, cy: c.y,
+        r: Math.max(Math.abs(edge.x - c.x), Math.abs(edgeV.y - c.y)),
+        worldR: R * 1.075
+      };
+    }
+
     return {
       THREE: THREE,
       Model: Model,
@@ -1197,7 +1474,12 @@ window.DelayDarioLounge = (function () {
       spawnDart: spawnDart, clearDarts: clearDarts, dartCount: dartCount,
       dartTipZ: FACE_Z + TIP_LEN * DART_SCALE,
       highlightWedge: highlightWedge, dispose: dispose,
-      shot: SHOT, getView: function () { return view; }
+      shot: SHOT, getView: function () { return view; },
+      calypso: calypso,
+      calypsoSpeak: calypsoSpeak,
+      calypsoBounds: calypsoBounds,
+      calypsoScreenRect: calypsoScreenRect,
+      boardScreenCircle: boardScreenCircle
     };
   }
 
