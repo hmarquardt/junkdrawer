@@ -102,9 +102,12 @@ if (require.main === module) {
       fs.writeFileSync(path.join(OUT_DIR, 'poster.jpg'),
         Buffer.from(String(out.poster).split(',')[1], 'base64'));
       console.log('wrote delay-dario/poster.jpg');
-      const social = await renderSocialCard(browser, out.raw);
-      fs.writeFileSync(path.join(OUT_DIR, 'social.png'), social);
-      console.log('wrote delay-dario/social.png');
+      // The Open Graph card now carries the approved portrait and award
+      // branding. It is rendered from art/social-scene.html:
+      //   node delay-dario/tools/make-mockup.cjs social-card social-scene.html 1200x630
+      // Do not regenerate it from the scene render: that reintroduced the
+      // retired procedural caricature.
+      console.log('social card: render art/social-scene.html (see comment above)');
     } finally {
       await browser.close();
     }

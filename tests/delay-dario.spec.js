@@ -930,7 +930,7 @@ test('field notes explain controls, scoring and the satire boundary', async ({ p
   const text = await page.locator('#notes').innerText();
   expect(text).toContain('65%');
   expect(text).toContain('treble');
-  expect(text).toContain('not a photograph');
+  expect(text).toContain('CC BY 2.0');
   expect(text).toMatch(/fictional/i);
   await page.click('#btnHelp');
   await expect(page.locator('#notes')).not.toHaveAttribute('open', '');

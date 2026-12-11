@@ -147,357 +147,72 @@ window.DelayDarioLounge = (function () {
     return t;
   }
 
-  /* Ramp a greyscale portrait into an obsidian→cyan duotone and lay a scan
-   * pattern over it, so the face reads as a cold instrument reading rather
-   * than a photograph. */
-  var DUOTONE = [
-    [0.00, 2, 4, 7],
-    [0.16, 4, 11, 16],
-    [0.30, 6, 22, 32],
-    [0.44, 9, 40, 56],
-    [0.58, 14, 70, 94],
-    [0.70, 24, 112, 142],
-    [0.81, 44, 158, 188],
-    [0.90, 92, 202, 226],
-    [0.96, 156, 232, 246],
-    [1.00, 214, 249, 255]
-  ];
-
-  function rampAt(l) {
-    var i = 0;
-    while (i < DUOTONE.length - 2 && l > DUOTONE[i + 1][0]) i++;
-    var a = DUOTONE[i], b = DUOTONE[i + 1];
-    var t = (l - a[0]) / (b[0] - a[0] || 1);
-    t = Math.max(0, Math.min(1, t));
-    return [a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t];
-  }
-
-  function duotoneScan(canvas, strength) {
-    var g = canvas.getContext('2d');
-    var w = canvas.width, h = canvas.height;
-    var img = g.getImageData(0, 0, w, h);
-    var d = img.data;
-    var k = strength === undefined ? 1 : strength;
-    var n = w * h;
-    var lum = new Float32Array(n);
-
-    for (var i = 0, p = 0; i < n; i++, p += 4) {
-      lum[i] = (0.2126 * d[p] + 0.7152 * d[p + 1] + 0.0722 * d[p + 2]) / 255;
-    }
-
-    for (var y = 0; y < h; y++) {
-      for (var x = 0; x < w; x++) {
-        var idx = y * w + x;
-        var p2 = idx * 4;
-        var L = Math.pow(lum[idx], 1.34);
-
-        /* cheap gradient: bright contours on the features make the portrait
-         * read as a scanned surface rather than a painted face */
-        var xm = x > 0 ? lum[idx - 1] : lum[idx];
-        var xp = x < w - 1 ? lum[idx + 1] : lum[idx];
-        var ym = y > 0 ? lum[idx - w] : lum[idx];
-        var yp = y < h - 1 ? lum[idx + w] : lum[idx];
-        var edge = Math.min(1, (Math.abs(xp - xm) + Math.abs(yp - ym)) * 3.4);
-
-        var rgb = rampAt(L);
-        var r0 = rgb[0] + edge * 92;
-        var g0 = rgb[1] + edge * 128;
-        var b0 = rgb[2] + edge * 132;
-
-        d[p2] = Math.min(255, r0) * k + d[p2] * (1 - k);
-        d[p2 + 1] = Math.min(255, g0) * k + d[p2 + 1] * (1 - k);
-        d[p2 + 2] = Math.min(255, b0) * k + d[p2 + 2] * (1 - k);
-        d[p2 + 3] = 255;
-      }
-    }
-
-    for (var sy = 0; sy < h; sy++) {
-      if (sy % 3 !== 0) continue;
-      var row = sy * w * 4;
-      for (var sx = 0; sx < w; sx++) {
-        var pp = row + sx * 4;
-        d[pp] *= 0.70; d[pp + 1] *= 0.78; d[pp + 2] *= 0.82;
-      }
-    }
-    g.putImageData(img, 0, 0);
-    return canvas;
-  }
-
   /* ------------------------------------------------------------------ *
    * The portrait
    *
-   * A composed, dignified stylised likeness: short curly hair, rounded
-   * rectangular glasses, neutral expression. Drawn in greyscale, then ramped
-   * into duotone by duotoneScan. Explicitly a caricature, never a photograph,
-   * and never injured.
+   * The board face is the approved key-art portrait, derived from licensed
+   * photography (see delay-dario/art/CREDITS.md) and shipped as one pre-graded
+   * plate. It is drawn as-is: the duotone pipeline it replaces flattened the
+   * likeness, and the plate already carries the cold key light and crimson rim
+   * the art direction calls for.
    * ------------------------------------------------------------------ */
-  var FACE = {
-    S: 1024,
-    cx: 512,
-    top: 100,       // crown
-    chin: 800,
-    browY: 380,
-    eyeY: 414,
-    noseY: 548,
-    mouthY: 652,
-    earY: 470,
-    hairline: 186
-  };
+  /* The plate ships as a data URI (delay-dario/portrait-board.js) so drawing it
+   * into the texture canvas never taints it: file:// pages cannot upload a
+   * tainted canvas to WebGL. */
+  var PORTRAIT_SRC = (typeof window !== 'undefined' && window.DD_PORTRAIT_SRC) || '';
+  var PORTRAIT_SCALE = 1.06;    // fills the policy ring the way the approved mockup does
+  var PORTRAIT_SHIFT = 0.075;   // drops the crown sigil onto the brow, not the nose
+  var portraitImg = null;
+  var portraitQueue = [];
+  var portraitRequested = false;
 
-  function faceCanvas() {
-    var S = FACE.S, cx = FACE.cx;
-    var c = canvas2d(S, S), g = c.getContext('2d');
-    g.fillStyle = '#000';
-    g.fillRect(0, 0, S, S);
+  function loadPortrait(cb) {
+    if (portraitImg) { if (cb) cb(); return; }
+    if (!PORTRAIT_SRC) return;
+    if (cb) portraitQueue.push(cb);
+    if (portraitRequested) return;
+    portraitRequested = true;
+    var im = new Image();
+    im.onload = function () {
+      portraitImg = im;
+      var q = portraitQueue.slice();
+      portraitQueue.length = 0;
+      q.forEach(function (fn) { fn(); });
+    };
+    im.onerror = function () { portraitQueue.length = 0; };
+    im.src = PORTRAIT_SRC;
+  }
 
-    function radial(x, y, r0, r1, inner, outer) {
-      var gr = g.createRadialGradient(x, y, r0, x, y, r1);
-      gr.addColorStop(0, inner);
-      gr.addColorStop(1, outer);
-      return gr;
+  /* Laid down first so every ring, wedge and label stays on top of the face. */
+  function paintPortrait(g, S) {
+    if (!portraitImg) {
+      g.fillStyle = '#05080c';
+      g.fillRect(0, 0, S, S);
+      return false;
     }
-
-    /* --- shoulders and jacket ------------------------------------- */
-    var jacket = g.createLinearGradient(0, 840, 0, S);
-    jacket.addColorStop(0, '#2e2e2e');
-    jacket.addColorStop(1, '#141414');
-    g.fillStyle = jacket;
-    g.beginPath();
-    g.moveTo(cx - 470, S);
-    g.bezierCurveTo(cx - 430, 900, cx - 260, 855, cx - 120, 838);
-    g.lineTo(cx + 120, 838);
-    g.bezierCurveTo(cx + 260, 855, cx + 430, 900, cx + 470, S);
-    g.closePath();
-    g.fill();
-
-    // shirt collar
-    g.fillStyle = '#d8d8d8';
-    g.beginPath();
-    g.moveTo(cx - 104, 840);
-    g.lineTo(cx, 968);
-    g.lineTo(cx + 104, 840);
-    g.closePath();
-    g.fill();
-
-    // lapels
-    g.strokeStyle = 'rgba(180,180,180,0.30)';
-    g.lineWidth = 4;
-    g.beginPath(); g.moveTo(cx - 122, 842); g.lineTo(cx - 26, 986); g.stroke();
-    g.beginPath(); g.moveTo(cx + 122, 842); g.lineTo(cx + 26, 986); g.stroke();
-
-    /* --- neck ------------------------------------------------------ */
-    g.fillStyle = '#8f8f8f';
-    g.beginPath();
-    g.moveTo(cx - 108, 742);
-    g.lineTo(cx - 96, 856);
-    g.lineTo(cx + 96, 856);
-    g.lineTo(cx + 108, 742);
-    g.closePath();
-    g.fill();
-    g.fillStyle = radial(cx, 790, 20, 150, 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0)');
-    g.fillRect(cx - 120, 740, 240, 120);
-
-    /* --- head silhouette ------------------------------------------- */
-    g.fillStyle = '#cfcfcf';
-    g.beginPath();
-    g.moveTo(cx, 108);
-    g.bezierCurveTo(cx + 150, 108, cx + 236, 210, cx + 244, 388);
-    g.bezierCurveTo(cx + 250, 520, cx + 226, 664, cx + 132, 754);
-    g.bezierCurveTo(cx + 86, 796, cx + 36, 806, cx, 806);
-    g.bezierCurveTo(cx - 36, 806, cx - 86, 796, cx - 132, 754);
-    g.bezierCurveTo(cx - 226, 664, cx - 250, 520, cx - 244, 388);
-    g.bezierCurveTo(cx - 236, 210, cx - 150, 108, cx, 108);
-    g.closePath();
-    g.fill();
-
-    /* --- modelling: light from upper left, cold rim on the right --- */
-    g.fillStyle = radial(cx - 70, 300, 30, 300, 'rgba(255,255,255,0.22)', 'rgba(255,255,255,0)');
-    g.fillRect(0, 0, S, S);
-    // temple + cheek shadow (right)
-    g.fillStyle = radial(cx + 210, 470, 20, 190, 'rgba(0,0,0,0.40)', 'rgba(0,0,0,0)');
-    g.fillRect(0, 0, S, S);
-    // temple + cheek shadow (left)
-    g.fillStyle = radial(cx - 216, 470, 20, 170, 'rgba(0,0,0,0.34)', 'rgba(0,0,0,0)');
-    g.fillRect(0, 0, S, S);
-    // under-eye hollows
-    g.fillStyle = radial(cx - 118, 470, 6, 78, 'rgba(0,0,0,0.32)', 'rgba(0,0,0,0)');
-    g.fillRect(0, 0, S, S);
-    g.fillStyle = radial(cx + 118, 470, 6, 78, 'rgba(0,0,0,0.32)', 'rgba(0,0,0,0)');
-    g.fillRect(0, 0, S, S);
-    // jaw + chin
-    g.fillStyle = radial(cx, 760, 20, 170, 'rgba(0,0,0,0.34)', 'rgba(0,0,0,0)');
-    g.fillRect(0, 0, S, S);
-    // forehead
-    g.fillStyle = radial(cx - 20, 250, 20, 190, 'rgba(255,255,255,0.16)', 'rgba(255,255,255,0)');
-    g.fillRect(0, 0, S, S);
-
-    /* --- ears ------------------------------------------------------ */
-    [-1, 1].forEach(function (s) {
-      g.fillStyle = '#c4c4c4';
-      g.beginPath();
-      g.ellipse(cx + s * 240, FACE.earY, 30, 62, s * 0.12, 0, TAU);
-      g.fill();
-      g.strokeStyle = 'rgba(0,0,0,0.42)';
-      g.lineWidth = 5;
-      g.beginPath();
-      g.ellipse(cx + s * 240, FACE.earY, 15, 36, s * 0.12, 0, TAU);
-      g.stroke();
-    });
-
-    /* --- hair: short, dense, curly -------------------------------- */
-    g.fillStyle = '#2b2b2b';
-    g.beginPath();
-    g.moveTo(cx - 252, 452);
-    g.bezierCurveTo(cx - 266, 246, cx - 172, 88, cx, 88);
-    g.bezierCurveTo(cx + 172, 88, cx + 266, 246, cx + 252, 452);
-    g.bezierCurveTo(cx + 244, 332, cx + 186, 244, cx + 116, 216);
-    g.bezierCurveTo(cx + 58, 196, cx - 58, 196, cx - 116, 216);
-    g.bezierCurveTo(cx - 186, 244, cx - 244, 332, cx - 252, 452);
-    g.closePath();
-    g.fill();
-
-    // sideburns
-    [-1, 1].forEach(function (s) {
-      g.fillStyle = '#2f2f2f';
-      g.beginPath();
-      g.moveTo(cx + s * 232, 300);
-      g.bezierCurveTo(cx + s * 248, 340, cx + s * 248, 380, cx + s * 236, 402);
-      g.lineTo(cx + s * 216, 396);
-      g.bezierCurveTo(cx + s * 226, 366, cx + s * 224, 330, cx + s * 212, 300);
-      g.closePath();
-      g.fill();
-    });
-
-    // curl clusters over the mass
-    var curls = rng(77123);
-    for (var ci = 0; ci < 150; ci++) {
-      var ang = Math.PI * (1.06 + curls() * 0.88);
-      var rad = 150 + curls() * 105;
-      var hx = cx + Math.cos(ang) * rad * 1.0;
-      var hy = 300 + Math.sin(ang) * rad * 0.96;
-      if (hy > 430) continue;
-      var tone = 26 + Math.floor(curls() * 46);
-      g.fillStyle = 'rgba(' + tone + ',' + (tone + 2) + ',' + (tone + 6) + ',0.85)';
-      g.beginPath();
-      g.arc(hx, hy, 9 + curls() * 15, 0, TAU);
-      g.fill();
-    }
-
-    /* --- brows ----------------------------------------------------- */
-    g.strokeStyle = '#232323';
-    g.lineWidth = 16;
-    g.lineCap = 'round';
-    g.beginPath();
-    g.moveTo(cx - 178, 372);
-    g.quadraticCurveTo(cx - 122, 344, cx - 58, 364);
-    g.stroke();
-    g.beginPath();
-    g.moveTo(cx + 58, 364);
-    g.quadraticCurveTo(cx + 122, 344, cx + 178, 372);
-    g.stroke();
-
-    /* --- eyes ------------------------------------------------------ */
-    [-1, 1].forEach(function (s) {
-      var ex = cx + s * 118;
-      g.fillStyle = '#ececec';
-      g.beginPath();
-      g.ellipse(ex, 406, 42, 21, 0, 0, TAU);
-      g.fill();
-      g.fillStyle = '#2c2c2c';
-      g.beginPath(); g.arc(ex, 406, 14, 0, TAU); g.fill();
-      g.fillStyle = '#080808';
-      g.beginPath(); g.arc(ex, 406, 6.5, 0, TAU); g.fill();
-      g.fillStyle = 'rgba(255,255,255,0.9)';
-      g.beginPath(); g.arc(ex - 5, 400, 4, 0, TAU); g.fill();
-      g.strokeStyle = 'rgba(18,18,18,0.85)';
-      g.lineWidth = 5;
-      g.beginPath();
-      g.ellipse(ex, 406, 42, 21, 0, Math.PI * 1.06, Math.PI * 1.94);
-      g.stroke();
-    });
-
-    /* --- glasses: rounded rectangles, the most recognisable cue ----- */
-    function roundRect(x, y, w, h, r) {
-      g.beginPath();
-      g.moveTo(x + r, y);
-      g.lineTo(x + w - r, y);
-      g.quadraticCurveTo(x + w, y, x + w, y + r);
-      g.lineTo(x + w, y + h - r);
-      g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-      g.lineTo(x + r, y + h);
-      g.quadraticCurveTo(x, y + h, x, y + h - r);
-      g.lineTo(x, y + r);
-      g.quadraticCurveTo(x, y, x + r, y);
-      g.closePath();
-    }
-    g.fillStyle = 'rgba(140,170,188,0.13)';
-    roundRect(cx - 200, 350, 164, 108, 30); g.fill();
-    roundRect(cx + 36, 350, 164, 108, 30); g.fill();
-    g.strokeStyle = '#181818';
-    g.lineWidth = 12;
-    roundRect(cx - 200, 350, 164, 108, 30); g.stroke();
-    roundRect(cx + 36, 350, 164, 108, 30); g.stroke();
-    g.lineWidth = 10;
-    g.beginPath(); g.moveTo(cx - 38, 392); g.quadraticCurveTo(cx, 378, cx + 38, 392); g.stroke();
-    g.beginPath(); g.moveTo(cx - 198, 392); g.lineTo(cx - 240, 386); g.stroke();
-    g.beginPath(); g.moveTo(cx + 198, 392); g.lineTo(cx + 240, 386); g.stroke();
-    // lens glint
-    g.fillStyle = 'rgba(255,255,255,0.16)';
-    g.beginPath(); g.ellipse(cx - 158, 380, 34, 16, -0.5, 0, TAU); g.fill();
-    g.beginPath(); g.ellipse(cx + 78, 380, 34, 16, -0.5, 0, TAU); g.fill();
-
-    /* --- nose ------------------------------------------------------ */
-    g.fillStyle = radial(cx + 18, 470, 4, 92, 'rgba(0,0,0,0.30)', 'rgba(0,0,0,0)');
-    g.fillRect(0, 0, S, S);
-    g.fillStyle = radial(cx - 16, 522, 2, 48, 'rgba(255,255,255,0.20)', 'rgba(255,255,255,0)');
-    g.fillRect(0, 0, S, S);
-    g.fillStyle = 'rgba(0,0,0,0.26)';
-    g.beginPath(); g.ellipse(cx - 48, 552, 22, 15, 0, 0, TAU); g.fill();
-    g.beginPath(); g.ellipse(cx + 48, 552, 22, 15, 0, 0, TAU); g.fill();
-    g.fillStyle = 'rgba(0,0,0,0.62)';
-    g.beginPath(); g.ellipse(cx - 36, 558, 10, 6, 0, 0, TAU); g.fill();
-    g.beginPath(); g.ellipse(cx + 36, 558, 10, 6, 0, 0, TAU); g.fill();
-
-    /* --- mouth: closed, level, composed ---------------------------- */
-    g.strokeStyle = 'rgba(26,26,26,0.80)';
-    g.lineWidth = 7;
-    g.lineCap = 'round';
-    g.beginPath(); g.moveTo(cx - 76, 652); g.quadraticCurveTo(cx, 646, cx + 76, 652); g.stroke();
-    g.strokeStyle = 'rgba(255,255,255,0.13)';
-    g.lineWidth = 8;
-    g.beginPath(); g.moveTo(cx - 54, 668); g.quadraticCurveTo(cx, 674, cx + 54, 668); g.stroke();
-    g.fillStyle = 'rgba(0,0,0,0.16)';
-    g.beginPath(); g.ellipse(cx, 618, 15, 9, 0, 0, TAU); g.fill();
-
-    /* --- stubble --------------------------------------------------- */
-    var stub = rng(31415);
-    for (var si = 0; si < 3000; si++) {
-      var ux = (stub() - 0.5) * 400;
-      var uy = 600 + stub() * 190;
-      if ((ux * ux) / (190 * 190) + ((uy - 700) * (uy - 700)) / (120 * 120) > 1) continue;
-      g.fillStyle = 'rgba(0,0,0,' + (0.05 + stub() * 0.10).toFixed(3) + ')';
-      g.fillRect(cx + ux, uy, 1.6, 1.6);
-    }
-
-    return c;
+    g.save();
+    g.translate(S / 2, S / 2 + S * PORTRAIT_SHIFT);
+    g.scale(PORTRAIT_SCALE, PORTRAIT_SCALE);
+    g.drawImage(portraitImg, -S / 2, -S / 2, S, S);
+    g.restore();
+    return true;
   }
 
   /* ------------------------------------------------------------------ *
    * The board face: portrait + targeting overlay + policy ring
    * ------------------------------------------------------------------ */
-  function boardFaceCanvas(S) {
-    var c = canvas2d(S, S), g = c.getContext('2d');
+  function boardFaceCanvas(S, target) {
+    var c = target || canvas2d(S, S), g = c.getContext('2d');
     var C = S / 2, Rp = C;
 
+    g.clearRect(0, 0, S, S);
     g.fillStyle = '#04070a';
     g.fillRect(0, 0, S, S);
 
-    /* the face, scaled to sit inside the policy ring and duotoned */
-    var face = duotoneScan(faceCanvas());
+    /* the approved portrait first; every ring and label paints over it */
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'high';
-    var fs = S * 0.92, fo = (S - fs) / 2;
-    g.drawImage(face, fo, fo - S * 0.01, fs, fs);
+    paintPortrait(g, S);
 
     /* red threat-light raking across the frame */
     var rake = g.createLinearGradient(0, 0, S, S * 0.62);
@@ -596,7 +311,10 @@ window.DelayDarioLounge = (function () {
       g.stroke();
     }
 
-    /* --- policy ring labels ------------------------------------------ */
+    /* --- policy ring labels ------------------------------------------
+     * Name and value share one plate in the outer band, so every scoring zone
+     * stays identifiable over the photographic portrait without parking a
+     * number on the face. */
     WEDGES.forEach(function (wd, li) {
       var a = angleOfWedge(li);
       var flip = Math.sin(a) < 0;
@@ -615,18 +333,35 @@ window.DelayDarioLounge = (function () {
       if (line) lines.push(line);
 
       var nameR = (flip ? -1 : 1) * 0.788 * Rp;
-      g.fillStyle = wd.sign > 0 ? 'rgba(206,246,255,0.97)' : 'rgba(255,198,206,0.97)';
-      g.font = 'bold ' + Math.round(S * 0.0245) + 'px "Helvetica Neue", Arial, sans-serif';
+      var nameFont = Math.round(S * 0.0268);
+      var lineH = S * 0.0322;
+      var valFont = Math.round(S * 0.030);
+      var value = (wd.sign > 0 ? '+' : '') + wd.value;
+
+      g.font = 'bold ' + valFont + 'px ui-monospace, "SF Mono", Menlo, monospace';
+      var plateW = g.measureText(value).width;
+      g.font = 'bold ' + nameFont + 'px "Helvetica Neue", Arial, sans-serif';
+      lines.forEach(function (ln) { plateW = Math.max(plateW, g.measureText(ln).width); });
+
+      var rows = lines.length + 1;
+      var plateH = lineH * rows;
+      var padY = S * 0.008;
+      g.shadowBlur = 0;
+      g.fillStyle = 'rgba(3,8,13,0.58)';
+      g.fillRect(nameR - plateW / 2 - S * 0.009, -plateH / 2 - padY,
+        plateW + S * 0.018, plateH + padY * 2);
+
       g.shadowColor = 'rgba(0,0,0,0.95)';
       g.shadowBlur = 14;
+      g.font = 'bold ' + nameFont + 'px "Helvetica Neue", Arial, sans-serif';
+      g.fillStyle = wd.sign > 0 ? 'rgba(206,246,255,0.97)' : 'rgba(255,198,206,0.97)';
       lines.forEach(function (ln, j) {
-        g.fillText(ln, nameR, (j - (lines.length - 1) / 2) * S * 0.0285);
+        g.fillText(ln, nameR, (j - rows / 2 + 0.5) * lineH);
       });
 
-      var valR = (flip ? -1 : 1) * 0.352 * Rp;
-      g.fillStyle = wd.sign > 0 ? 'rgba(150,240,255,0.96)' : 'rgba(255,120,138,0.96)';
-      g.font = 'bold ' + Math.round(S * 0.030) + 'px ui-monospace, "SF Mono", Menlo, monospace';
-      g.fillText((wd.sign > 0 ? '+' : '') + wd.value, valR, 0);
+      g.font = 'bold ' + valFont + 'px ui-monospace, "SF Mono", Menlo, monospace';
+      g.fillStyle = wd.sign > 0 ? 'rgba(150,240,255,0.97)' : 'rgba(255,120,138,0.97)';
+      g.fillText(value, nameR, (rows / 2 - 0.5) * lineH);
       g.shadowBlur = 0;
       g.restore();
     });
@@ -915,7 +650,7 @@ window.DelayDarioLounge = (function () {
     /* ---- camera rig -------------------------------------------------- */
     var SHOT = {
       wide: { pos: new THREE.Vector3(1.02, 1.48, 2.86), target: new THREE.Vector3(-0.42, 1.52, 0.28), fov: 52 },
-      aim: { pos: new THREE.Vector3(0, 1.66, 2.60), target: new THREE.Vector3(0, CENTER_Y, 0), fov: 45 }
+      aim: { pos: new THREE.Vector3(0, 1.66, 2.22), target: new THREE.Vector3(0, CENTER_Y, 0), fov: 45 }
     };
     var view = 1;
     var camTarget = new THREE.Vector3().copy(SHOT.aim.target);
@@ -1120,7 +855,12 @@ window.DelayDarioLounge = (function () {
     substrate.rotation.x = Math.PI / 2;
     boardGroup.add(substrate);
 
-    var faceTex = tex(THREE, boardFaceCanvas(2048), { aniso: 16 });
+    var faceCv = boardFaceCanvas(2048);
+    var faceTex = tex(THREE, faceCv, { aniso: 16 });
+    loadPortrait(function () {
+      boardFaceCanvas(2048, faceCv);
+      faceTex.needsUpdate = true;
+    });
 
     // backlight halo behind the target
     var halo = noShadow(new THREE.Mesh(new THREE.PlaneGeometry(1.55, 1.55),
