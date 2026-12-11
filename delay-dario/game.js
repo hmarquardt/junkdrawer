@@ -17,61 +17,63 @@
   var GOAL_BONUS = 25;
 
   var ROUNDS = [
-    { key: 'keynote', name: 'The Keynote', short: 'The Keynote', goal: 60, wobble: 0, powerTol: 0.20,
-      brief: 'A warm room and a forgiving board. Set the narrative before anyone asks a question.' },
-    { key: 'hearing', name: 'The Congressional Hearing', short: 'The Hearing', goal: 75, wobble: 0.013, powerTol: 0.15,
-      brief: 'The lights are hotter, the reticle has started to drift, and someone is timing your answers.' },
-    { key: 'summit', name: 'The Regulatory Summit', short: 'The Summit', goal: 90, wobble: 0.026, powerTol: 0.11,
-      brief: 'Six jurisdictions, one board, no refreshments. Precision or nothing.' }
+    { key: 'keynote', name: 'The Keynote', short: 'The Keynote', goal: 70, wobble: 0, powerTol: 0.20,
+      brief: 'House lights down, teleprompter up. The room is already convinced; you just have to not miss.' },
+    { key: 'hearing', name: 'The Congressional Hearing', short: 'The Hearing', goal: 95, wobble: 0.013, powerTol: 0.15,
+      brief: 'C-SPAN is live, the reticle has started to drift, and someone keeps asking about the 2019 memo.' },
+    { key: 'summit', name: 'The Regulatory Summit', short: 'The Summit', goal: 120, wobble: 0.026, powerTol: 0.11,
+      brief: 'Six delegations, one target, no communiqué yet. Every throw becomes a negotiating position.' }
   ];
 
   /* Every line below is written parody. None of it is attributed to, or a
-   * quotation from, any real person. */
+   * quotation from, any real person. The target is a caricature and a policy
+   * scoreboard, not a person to be hurt. */
   var COMM = {
-    open: '“Welcome to the Invitational. The board is open and the lawyers are seated.”',
+    open: '“Board is live. The target is a policy position wearing a face. Throw accordingly.”',
     intro: [
-      '“Round one: the keynote. Plenty of runway, and nothing at stake yet.”',
-      '“Round two: the hearing. The microphones are live and the reticle has opinions.”',
-      '“Round three: the summit. Six delegations, one board, and a communiqué to write.”'
+      '“Round one. The keynote. Warm room, forgiving board, and a slide nobody will read.”',
+      '“Round two. The hearing. The room has been reframed as oversight and the framing is load-bearing.”',
+      '“Round three. The summit. Six delegations, one target, and a draft communiqué with holes in it.”'
     ],
     roundWin: [
-      '“Objective met. Somewhere a policy team is drafting a very confident slide.”',
-      '“You cleared the hearing. The staffers have begun taking notes in pencil.”',
-      '“Summit closed. The communiqué is vague, which everyone agrees is a win.”'
+      '“Objective met. Somewhere a policy team is being promoted for a document they did not write.”',
+      '“You cleared the hearing. The questions will be submitted in writing, which is where things go to die.”',
+      '“Summit closed. The communiqué is deliberately vague, which everyone agrees is a win.”'
     ],
     roundLoss: [
-      '“Objective missed. The keynote will be remembered as a fireside chat.”',
-      '“Short of the goal. The hearing has been extended by one round of questions.”',
-      '“Objective missed. The summit ends with an agreement to meet again.”'
+      '“Objective missed. History will record this as a fireside chat with unusually good lighting.”',
+      '“Short of the goal. Oversight has been extended; the extension is the point.”',
+      '“Objective missed. The summit ends with a commitment to convene again, later, somewhere warmer.”'
     ],
     good: [
-      '“Clean. The sort of throw that earns a standing ovation from people who own the building.”',
-      '“Straight into the open frontier. Lobbyists everywhere felt a chill.”',
-      '“They will put that one on a slide next quarter.”',
-      '“Textbook. Almost suspiciously textbook.”'
+      '“Clean. That is what it looks like when a policy position survives contact with a scoreboard.”',
+      '“Straight through the open lane. Somewhere an economist felt a disturbance.”',
+      '“That one goes on a slide. The slide has already been written; the throw was retrofitted.”',
+      '“Textbook. Suspiciously textbook. Somebody should check who wrote the textbook.”'
     ],
     great: [
-      '“Triple ring. Somebody check whether the regulator was looking.”',
-      '“That is a benchmark result, achieved without a compliance review.”',
-      '“The treble ring again. The gatekeeping wedge never stood a chance.”'
+      '“Treble. The gatekeeping bloc just lost a quarter it was counting on.”',
+      '“Triple ring without a compliance review. The review will be commissioned retroactively.”',
+      '“That is what regulatory arbitrage looks like when it is wearing a blazer.”'
     ],
     bad: [
-      '“Into the oxblood. Somebody just proposed a licensing framework.”',
-      '“Oh no. That is a compliance bureaucracy and it counts against you.”',
-      '“Regulatory capture. The room applauds, which is the worrying part.”',
-      '“That throw just filed an amicus brief against itself.”'
+      '“Into the red. Somebody just discovered a reason to slow down, and the reason is structural.”',
+      '“Oh no. That is a licensing regime and it is now load-bearing infrastructure.”',
+      '“Capture. The room applauds, which is the part that should worry you.”',
+      '“That throw just filed a comment opposing itself.”'
     ],
-    bull: '“Neutral bull. Politically safe, which is all anyone ever wants.”',
+    bull: '“Dead centre. Man of the Year, right between the eyes, no injury, all metaphor.”',
+    outer: '“Frontier Pass. Politically safe, which is the only kind of safe anyone here recognises.”',
     miss: [
-      '“Off the board. The wall has done nothing to deserve this.”',
-      '“Wide. The panelling is now a stakeholder.”',
-      '“Missed the board entirely. Somewhere, a press release is being written.”'
+      '“Off target. The wall is now a stakeholder in the process.”',
+      '“Wide. The monolith has been consulted and declined to comment.”',
+      '“Missed everything. That is going straight into the executive summary.”'
     ],
     final: {
-      ace: '“Tournament closed. The frontier is open and the champagne is notional.”',
-      open: '“A strong card. The committee will schedule a follow-up, reluctantly.”',
+      ace: '“Tournament closed. The frontier is open and the safety section is two paragraphs of adjectives.”',
+      open: '“Strong card. Oversight will schedule a follow-up and forget to publish the minutes.”',
       meeting: '“The committee wants another meeting. It always wants another meeting.”',
-      delay: '“Motion to delay, indefinitely. Seconded by everyone in the room.”'
+      delay: '“Motion to delay, indefinitely. Seconded by everyone whose bonus depends on the delay.”'
     }
   };
 
@@ -266,7 +268,7 @@
       lounge = L.build(T, renderer, { reducedMotion: reduceMotion });
       lounge.setView(1);
     } catch (e) {
-      fail('The 3D lounge could not be built', 'The scorecard, throw button and keyboard controls still work.');
+      fail('The 3D boardroom could not be built', 'The scorecard, throw button and keyboard controls still work.');
       return;
     }
 
@@ -432,7 +434,8 @@
 
   function commentaryFor(res) {
     if (!res.inBoard) return pick(COMM.miss);
-    if (res.band === 'bull' || res.band === 'outer bull') return COMM.bull;
+    if (res.band === 'bull') return COMM.bull;
+    if (res.band === 'outer bull') return COMM.outer;
     if (res.value > 0 && res.multiplier === 3) return pick(COMM.great);
     if (res.value > 0) return pick(COMM.good);
     return pick(COMM.bad);
@@ -477,7 +480,7 @@
 
     var msg = res.inBoard
       ? res.text + ' · ' + (res.value > 0 ? '+' : '') + res.value + ' influence.'
-      : 'Off the board · 0 influence.';
+      : 'Off target · 0 influence.';
     announce(msg + ' Round ' + (S.round + 1) + ', ' + res.text + '.');
 
     if (S.dartsLeft <= 0) endRound();
@@ -660,9 +663,9 @@
     S.phase = 'done';
     var total = S.influence;
     var verdict, line;
-    if (total >= 300) { verdict = 'Accelerationist of the Year'; line = COMM.final.ace; }
-    else if (total >= 225) { verdict = 'The frontier is open'; line = COMM.final.open; }
-    else if (total >= 150) { verdict = 'The committee wants another meeting'; line = COMM.final.meeting; }
+    if (total >= 600) { verdict = 'Accelerationist of the Year'; line = COMM.final.ace; }
+    else if (total >= 420) { verdict = 'The frontier is open'; line = COMM.final.open; }
+    else if (total >= 260) { verdict = 'The committee wants another meeting'; line = COMM.final.meeting; }
     else { verdict = 'Motion to delay, indefinitely'; line = COMM.final.delay; }
 
     var newBest = total > S.best;
@@ -807,7 +810,8 @@
       var span = document.createElement('span');
       var sw = document.createElement('i');
       sw.className = 'swatch';
-      sw.style.background = w.sign > 0 ? '#2f4033' : '#6d2f27';
+      sw.style.background = w.sign > 0 ? '#123a44' : '#4a1119';
+      sw.style.borderColor = w.sign > 0 ? '#63e2ff' : '#ff3546';
       span.appendChild(sw);
       span.appendChild(document.createTextNode(w.name));
       var b = document.createElement('b');
@@ -949,7 +953,7 @@
     updateSoundButton();
     wireChrome();
     if (!S.sound) Audio.setEnabled(false);
-    setStatus('Ready. Pick a wedge and take the board.');
+    setStatus('Ready. Pick a zone and take the target.');
     boot();
     wireInput();
     attachTestHook();

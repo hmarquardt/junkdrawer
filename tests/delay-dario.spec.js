@@ -135,12 +135,12 @@ test('every wedge scores its value in the single, treble and double bands', asyn
   const positive = rows.wedges.filter((w) => w.value > 0).map((w) => w.name);
   const negative = rows.wedges.filter((w) => w.value < 0).map((w) => w.name);
   expect(positive).toEqual([
-    'Permissionless R&D', 'Open Weights', 'Open Research',
-    'Model Portability', 'Public Benchmarks', 'Interoperability'
+    'Open Weights', 'Compute Abundance', 'Accelerationism',
+    'Open Research', 'Interoperability', 'Public Benchmarks'
   ]);
   expect(negative).toEqual([
-    'Regulatory Capture', 'Compute Caps', 'Licensing Barriers',
-    'API Lock-In', 'Closed Standards', 'Compliance Bureaucracy'
+    'Safety Theater', 'Closed Models', 'Compute Caps',
+    'Policy Delay', 'Frontier Control', 'Regulatory Capture'
   ]);
 
   const MULT = { single: 1, treble: 3, double: 2 };
@@ -179,10 +179,12 @@ test('bull, outer bull, misses and band boundaries behave exactly', async ({ pag
   });
 
   expect(res.bull.band).toBe('bull');
-  expect(res.bull.value).toBe(10);
+  expect(res.bull.name).toBe('Man of the Year');
+  expect(res.bull.value).toBe(50);
   expect(res.bull.inBoard).toBe(true);
   expect(res.outer.band).toBe('outer bull');
-  expect(res.outer.value).toBe(5);
+  expect(res.outer.name).toBe('Frontier Pass');
+  expect(res.outer.value).toBe(15);
 
   const byFrac = Object.fromEntries(res.edges.map((e) => [String(e.f), e]));
   expect(byFrac['0'].band).toBe('bull');
@@ -216,16 +218,19 @@ test('plays all fifteen throws across the three rounds and reports a result', as
     // round 1 — mixed: single, treble, negative double, bull, miss
     [['wedge', 0, 'single'], ['wedge', 2, 'treble'], ['wedge', 1, 'double'], ['bull', 'bull'], ['miss']],
     // round 2 — mostly gatekeeping
-    [['wedge', 4, 'double'], ['wedge', 3, 'treble'], ['wedge', 6, 'single'], ['bull', 'outer bull'], ['wedge', 10, 'single']],
+    [['wedge', 4, 'double'], ['wedge', 3, 'treble'], ['wedge', 6, 'single'], ['bull', 'outer bull'], ['wedge', 8, 'single']],
     // round 3 — the summit
-    [['wedge', 11, 'single'], ['wedge', 1, 'single'], ['wedge', 9, 'treble'], ['wedge', 5, 'double'], ['wedge', 7, 'single']]
+    [['wedge', 11, 'single'], ['wedge', 1, 'single'], ['wedge', 5, 'treble'], ['wedge', 7, 'double'], ['wedge', 9, 'single']]
   ];
 
   let expected = 0;
+  // Open Weights +25, Compute Abundance +18, Safety Theater −18, Closed Models −18,
+  // Accelerationism +25, Compute Caps −25, Open Research +18, Policy Delay −15,
+  // Interoperability +15, Frontier Control −15, Public Benchmarks +15, Regulatory Capture −25
   const values = [
-    [25, 60, -50, 10, 0],
-    [36, -60, 18, 5, 15],
-    [-15, -25, -45, -36, -18]
+    [25, 54, -36, 50, 0],
+    [50, -54, 18, 15, 15],
+    [15, -18, -75, -30, -15]
   ];
 
   for (let round = 0; round < 3; round++) {
@@ -251,9 +256,9 @@ test('plays all fifteen throws across the three rounds and reports a result', as
   expect(final.throwNo).toBe(15);
   expect(final.roundScore).toBe(values[2].reduce((a, b) => a + b, 0));
 
-  // no round goal was met on this card, so no bonus was ever banked
-  expect(final.bonus).toBe(0);
-  expect(final.influence).toBe(expected);
+  // round 1 clears its 70-point objective (+25 banked); rounds 2 and 3 do not
+  expect(final.bonus).toBe(25);
+  expect(final.influence).toBe(expected + 25);
   await expect(page.locator('#throwLog tr')).toHaveCount(15);
   await expect(page.locator('#overlay')).toBeVisible();
   await expect(page.locator('#overlayBtn')).toHaveText('Play again');
@@ -300,13 +305,13 @@ test('round objective and per-round score are shown between rounds', async ({ pa
   await ready(page);
   await page.click('#titleStart');
   await startRound(page);
-  for (let d = 0; d < 5; d++) await throwWedge(page, 2, 'treble');   // +60 each = 300
+  for (let d = 0; d < 5; d++) await throwWedge(page, 2, 'treble');   // +54 each = 270
 
   const s = await snap(page);
   expect(s.phase).toBe('between');
-  expect(s.roundScore).toBe(300);
+  expect(s.roundScore).toBe(270);
   await expect(page.locator('#overlayTitle')).toHaveText('Round 1 complete');
-  await expect(page.locator('#overlayText')).toContainText('300 of 60');
+  await expect(page.locator('#overlayText')).toContainText('270 of 70');
   await expect(page.locator('#overlayText')).toContainText('+25 banked');
   await expect(page.locator('#roundList li').nth(0)).toHaveClass(/done/);
   await expect(page.locator('#roundList li').nth(1)).toHaveClass(/active/);
@@ -315,7 +320,7 @@ test('round objective and per-round score are shown between rounds', async ({ pa
   await page.click('#btnNext');
   await page.waitForFunction(() => window.__DELAY_DARIO_TEST__.snapshot().phase === 'intro');
   expect((await snap(page)).round).toBe(1);
-  await expect(page.locator('#scoreGoal')).toHaveText('75');
+  await expect(page.locator('#scoreGoal')).toHaveText('95');
 });
 
 test('a dart inside the treble ring can never be worth less than the single', async ({ page }) => {
@@ -895,7 +900,7 @@ test('reduced motion still plays a full round', async ({ page }) => {
   for (let d = 0; d < 5; d++) await throwWedge(page, 4, 'single');
   const s = await snap(page);
   expect(s.phase).toBe('between');
-  expect(s.roundScore).toBe(90);        // 5 x +18 Open Research
+  expect(s.roundScore).toBe(125);       // 5 x +25 Accelerationism
   expect(s.logCount).toBe(5);
 });
 
