@@ -184,6 +184,108 @@ window.DelayDarioLounge = (function () {
     im.src = PORTRAIT_SRC;
   }
 
+  /* ------------------------------------------------------------------ *
+   * Calypso's monitor feed
+   *
+   * One generated photograph (delay-dario/calypso-portrait.jpg), shipped as a
+   * data URI in calypso-portrait.js for the same reason the board portrait is:
+   * a file:// page cannot upload a tainted canvas to WebGL.
+   * ------------------------------------------------------------------ */
+  var CALYPSO_SRC = (typeof window !== 'undefined' && window.DD_CALYPSO_SRC) || '';
+  var calypsoImg = null;
+  var calypsoQueue = [];
+  var calypsoAsking = false;
+
+  function loadCalypso(cb) {
+    if (calypsoImg) { if (cb) cb(); return; }
+    if (!CALYPSO_SRC) return;
+    if (cb) calypsoQueue.push(cb);
+    if (calypsoAsking) return;
+    calypsoAsking = true;
+    var im = new Image();
+    im.onload = function () {
+      calypsoImg = im;
+      var q = calypsoQueue.slice();
+      calypsoQueue.length = 0;
+      q.forEach(function (fn) { fn(); });
+    };
+    im.onerror = function () { calypsoQueue.length = 0; };
+    im.src = CALYPSO_SRC;
+  }
+
+  /* Greedy wrap for the advisory line, capped at two lines. */
+  function wrapText(g, text, maxW, maxLines) {
+    var words = String(text).split(/\s+/);
+    var lines = [], line = '';
+    words.forEach(function (word) {
+      var next = line ? line + ' ' + word : word;
+      if (line && g.measureText(next).width > maxW) { lines.push(line); line = word; }
+      else line = next;
+    });
+    if (line) lines.push(line);
+    if (lines.length > maxLines) {
+      lines = lines.slice(0, maxLines);
+      lines[maxLines - 1] = lines[maxLines - 1].replace(/[\s,;:]+$/, '') + '…';
+    }
+    return lines;
+  }
+
+  function calypsoFeedCanvas(img, caption, scale, target) {
+    var W = 640, H = 456, PHOTO = 312;
+    var c = target || canvas2d(W, H), g = c.getContext('2d');
+    g.setTransform(scale || 1, 0, 0, scale || 1, 0, 0);
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = '#05080c';
+    g.fillRect(0, 0, W, H);
+
+    if (img && img.width) {
+      var s = Math.max(W / img.width, PHOTO / img.height);
+      var dw = img.width * s, dh = img.height * s;
+      g.drawImage(img, (W - dw) / 2, (PHOTO - dh) * 0.42, dw, dh);
+    } else {
+      g.fillStyle = '#0a1016';
+      g.fillRect(0, 0, W, PHOTO);
+    }
+
+    // grade the lower half of the frame so the chrome stays legible
+    var gr = g.createLinearGradient(0, PHOTO * 0.5, 0, PHOTO);
+    gr.addColorStop(0, 'rgba(4,7,10,0)');
+    gr.addColorStop(1, 'rgba(4,7,10,0.90)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, W, PHOTO);
+    g.fillStyle = 'rgba(0,0,0,0.15)';
+    for (var y = 0; y < PHOTO; y += 3) g.fillRect(0, y, W, 1);
+
+    g.textAlign = 'left';
+    g.textBaseline = 'alphabetic';
+    g.fillStyle = 'rgba(159,242,255,0.92)';
+    g.font = 'bold 15px ui-monospace, "SF Mono", Menlo, monospace';
+    g.fillText('CAM 04', 40, 26);
+    g.textAlign = 'right';
+    g.fillText('LIVE FEED', W - 16, 26);
+    g.textAlign = 'left';
+
+    // ident band
+    g.fillStyle = 'rgba(4,7,10,0.96)';
+    g.fillRect(0, PHOTO, W, H - PHOTO);
+    g.fillStyle = '#63e2ff';
+    g.fillRect(0, PHOTO, W, 3);
+    g.fillStyle = 'rgba(232,250,255,0.98)';
+    g.font = 'bold 25px "Helvetica Neue", Arial, sans-serif';
+    g.fillText('CALYPSO — CHIEF EQUINE ADVISOR', 22, PHOTO + 36);
+
+    // the advisory line
+    g.fillStyle = 'rgba(198,240,255,0.95)';
+    g.font = 'bold 21px ui-monospace, "SF Mono", Menlo, monospace';
+    var lines = wrapText(g, caption || '', W - 44, 2);
+    lines.forEach(function (ln, i) { g.fillText(ln, 22, PHOTO + 74 + i * 28); });
+
+    // a thin tail so the captions always look like a lower third
+    g.fillStyle = 'rgba(255,90,110,0.9)';
+    g.fillRect(22, H - 18, 54, 3);
+    return c;
+  }
+
   /* Laid down first so every ring, wedge and label stays on top of the face. */
   function paintPortrait(g, S) {
     if (!portraitImg) {
@@ -1276,146 +1378,68 @@ window.DelayDarioLounge = (function () {
     shell.visible = false;
     root.add(shell);
 
-    /* ---- Calypso: the paddock advisor --------------------------------
-     * A horse head in a comms headset, mounted on the monolith margin beside
-     * the target, the way a commentary feed would be piped into the room.
-     *
-     * She is deliberately not a floor-standing figure. The aimed camera sits
-     * level with the bull with 45° of vertical field, so anything standing on
-     * the floor at the board's depth is cropped at the chest and reads as a
-     * mistake. A wall bust stays whole at ~210px and — measured in world
-     * space — never reaches the playable target: her rightmost point is
-     * 0.67 m from centre while the double ring ends at 0.47 m.
+    /* ---- Calypso: the chief equine advisor ---------------------------
+     * A control-room video monitor beside the target, showing the one
+     * photograph we generated of Calypso. It is a feed, not a prop you throw
+     * at: it hangs on the monolith margin, ends 0.58 m from centre while the
+     * scoring disc reaches 0.47 m, and every word she "says" is also lettered
+     * in the HUD so it stays readable when the camera crops the room.
      * ------------------------------------------------------------------ */
     var calypso = new THREE.Group();
-    calypso.position.set(-0.82, CENTER_Y + 0.02, 0.318);
+    calypso.position.set(-0.79, CENTER_Y + 0.015, 0.318);
     calypso.rotation.y = 0.18;
     root.add(calypso);
 
-    // a display spot so the bust reads against the dark panelling
-    var calypsoLight = new THREE.PointLight(0xbfe9ff, 1.7, 1.4, 2);
-    calypsoLight.position.set(-0.72, 1.96, 0.86);
+    var calypsoLight = new THREE.PointLight(0xbfe9ff, 1.4, 1.25, 2);
+    calypsoLight.position.set(-0.66, 1.94, 0.82);
     root.add(calypsoLight);
 
-    /* aged bronze, so she reads as a trophy on the wall and not as a lamp */
-    var coatMat = new THREE.MeshStandardMaterial({
-      color: 0x77603a, roughness: 0.42, metalness: 0.72, envMapIntensity: 1.0
+    var MON_W = 0.42, MON_H = 0.30, SCR_W = 0.386, SCR_H = 0.276;
+    var screenMat = new THREE.MeshBasicMaterial({ toneMapped: false });
+
+    calypso.add(noShadow(mesh(new THREE.BoxGeometry(MON_W, MON_H, 0.024), M.obsidian, 0, 0, 0)));
+    calypso.add(noShadow(mesh(new THREE.BoxGeometry(MON_W + 0.014, 0.009, 0.027), M.steel, 0, MON_H / 2 + 0.004, 0.001)));
+    calypso.add(noShadow(mesh(new THREE.BoxGeometry(MON_W + 0.014, 0.009, 0.027), M.steel, 0, -MON_H / 2 - 0.004, 0.001)));
+    [-1, 1].forEach(function (s) {
+      calypso.add(noShadow(mesh(new THREE.BoxGeometry(0.006, 0.34, 0.030), M.panelDark, s * (MON_W / 2 + 0.006), 0, 0.002)));
     });
-    var coatDark = new THREE.MeshStandardMaterial({
-      color: 0x52401f, roughness: 0.52, metalness: 0.66, envMapIntensity: 0.9
-    });
-    var maneMat = new THREE.MeshStandardMaterial({ color: 0x3b2a14, roughness: 0.7, metalness: 0.45 });
-    var tackMat = new THREE.MeshStandardMaterial({ color: 0x1b232a, roughness: 0.4, metalness: 0.8 });
-    var glowCyan = new THREE.MeshBasicMaterial({ color: 0x9ff2ff, toneMapped: false });
-    var glowRed = new THREE.MeshBasicMaterial({ color: 0x8f1a26, toneMapped: false });
 
-    // backplate, trim rails and the ident strip
-    calypso.add(noShadow(mesh(new THREE.BoxGeometry(0.31, 0.42, 0.014), M.obsidian, 0, 0, 0)));
-    calypso.add(noShadow(mesh(new THREE.BoxGeometry(0.318, 0.012, 0.017), M.steel, 0, 0.209, 0.001)));
-    calypso.add(noShadow(mesh(new THREE.BoxGeometry(0.318, 0.012, 0.017), M.steel, 0, -0.209, 0.001)));
-    calypso.add(noShadow(mesh(new THREE.BoxGeometry(0.005, 0.40, 0.016), glowRed, -0.152, 0, 0.001)));
-    var calypsoPlate = noShadow(new THREE.Mesh(new THREE.PlaneGeometry(0.25, 0.0625),
-      new THREE.MeshBasicMaterial({ map: tex(THREE, calypsoPlateCanvas()), toneMapped: false })));
-    calypsoPlate.position.set(0, -0.186, 0.009);
-    calypso.add(calypsoPlate);
+    var screen = noShadow(new THREE.Mesh(new THREE.PlaneGeometry(SCR_W, SCR_H), screenMat));
+    screen.position.set(0, 0, 0.0132);
+    calypso.add(screen);
 
-    // neck: a tapered bronze column leaning toward the board
-    var neck = mesh(new THREE.CylinderGeometry(0.031, 0.043, 0.155, 14), coatMat, 0.026, -0.072, 0.012);
-    neck.rotation.z = -0.20;
-    calypso.add(neck);
-    var maneNeck = mesh(new THREE.BoxGeometry(0.020, 0.14, 0.014), maneMat, -0.006, -0.068, 0.007);
-    maneNeck.rotation.z = -0.20;
-    calypso.add(maneNeck);
+    /* the blinking tally lamp, and a bracket so it reads as mounted kit */
+    var liveLamp = noShadow(mesh(new THREE.CircleGeometry(0.0058, 12),
+      new THREE.MeshBasicMaterial({ color: 0xff3044, toneMapped: false }),
+      -SCR_W / 2 + 0.026, SCR_H / 2 - 0.028, 0.0136));
+    calypso.add(liveLamp);
 
-    /* The head is built in profile facing the board — long face, high ears,
-     * mane down the back of the neck — because a horse seen head-on is a
-     * brown circle with two dots. The pivot lets her nod while she talks. */
-    var head = new THREE.Group();
-    head.position.set(-0.012, 0.060, 0.038);
-    head.rotation.set(-0.04, 0.30, 0);
-    head.scale.setScalar(1.12);
-    calypso.add(head);
+    var calypsoCaption = 'CONSULTING CALYPSO…';
+    var calypsoCv = calypsoFeedCanvas(null, calypsoCaption, 1);
+    var calypsoTex = tex(THREE, calypsoCv, { aniso: 8 });
+    screenMat.map = calypsoTex;
 
-    var skull = mesh(new THREE.SphereGeometry(0.044, 20, 14), coatMat, 0, 0, 0);
-    skull.scale.set(1.05, 1.0, 0.92);
-    head.add(skull);
-
-    var cheek = mesh(new THREE.SphereGeometry(0.040, 18, 12), coatDark, 0.008, -0.026, 0.004);
-    cheek.scale.set(1.15, 0.90, 0.92);
-    head.add(cheek);
-
-    // the long face, tapering to the muzzle
-    var bridge = mesh(new THREE.CylinderGeometry(0.021, 0.033, 0.110, 14), coatMat, 0.048, -0.028, 0.002);
-    bridge.rotation.z = -2.09;
-    head.add(bridge);
-
-    var nose = mesh(new THREE.SphereGeometry(0.026, 16, 12), coatDark, 0.092, -0.056, 0.002);
-    nose.scale.set(1.0, 0.84, 0.92);
-    head.add(nose);
-
-    var chin = mesh(new THREE.SphereGeometry(0.015, 12, 10), coatDark, 0.080, -0.072, 0.002);
-    chin.scale.set(1.1, 0.85, 0.9);
-    head.add(chin);
-
-    var earL = mesh(new THREE.ConeGeometry(0.011, 0.048, 8), coatMat, -0.018, 0.048, -0.016);
-    earL.rotation.set(-0.08, 0, 0.46);
-    head.add(earL);
-    var earR = mesh(new THREE.ConeGeometry(0.011, 0.046, 8), coatMat, -0.012, 0.046, 0.016);
-    earR.rotation.set(0.08, 0, 0.46);
-    head.add(earR);
-
-    // one flat mane strip hugging the back of the neck
-    var maneHead = mesh(new THREE.BoxGeometry(0.012, 0.070, 0.016), maneMat, -0.028, -0.020, 0);
-    maneHead.rotation.z = 0.42;
-    head.add(maneHead);
-
-    var eye = noShadow(mesh(new THREE.SphereGeometry(0.0072, 12, 10), glowCyan, 0.008, 0.014, 0.032));
-    eye.scale.set(1, 1, 0.7);
-    head.add(eye);
-
-    /* comms headset: a thin earpiece over the near ear, boom to the muzzle */
-    var band = noShadow(mesh(new THREE.TorusGeometry(0.021, 0.0032, 8, 20), tackMat, 0.002, 0.016, 0.030));
-    head.add(band);
-    var boom = mesh(new THREE.CylinderGeometry(0.0028, 0.0028, 0.090, 8), tackMat, 0.050, -0.014, 0.030);
-    boom.rotation.z = -2.14;
-    head.add(boom);
-    var micTip = noShadow(mesh(new THREE.SphereGeometry(0.0072, 10, 8), glowCyan, 0.090, -0.028, 0.030));
-    head.add(micTip);
-
-    // talking meter down the right edge of the plate
-    var eqBars = [];
-    for (var eb = 0; eb < 3; eb++) {
-      var bar = noShadow(mesh(new THREE.BoxGeometry(0.008, 0.018, 0.006), glowCyan,
-        0.130, -0.132 + eb * 0.030, 0.010));
-      bar.scale.y = 0.4;
-      calypso.add(bar);
-      eqBars.push(bar);
+    function repaintCalypso() {
+      calypsoFeedCanvas(calypsoImg, calypsoCaption, 1, calypsoCv);
+      calypsoTex.needsUpdate = true;
     }
-    var calypsoStatus = noShadow(mesh(new THREE.SphereGeometry(0.007, 10, 8), glowCyan, -0.118, 0.166, 0.010));
-    calypso.add(calypsoStatus);
+
+    function setCalypsoCaption(text) {
+      if (text === calypsoCaption) return;
+      calypsoCaption = text;
+      repaintCalypso();
+    }
+
+    loadCalypso(repaintCalypso);
 
     var calypsoSpeakUntil = 0;
-    function calypsoSpeak() { calypsoSpeakUntil = performance.now() + 2600; }
+    function calypsoSpeak() { calypsoSpeakUntil = performance.now() + 2400; }
 
     function calypsoTick(t) {
-      if (reduce) {
-        for (var b = 0; b < eqBars.length; b++) eqBars[b].scale.y = 0.3;
-        return;
-      }
+      if (reduce) { liveLamp.visible = true; return; }
       var speaking = t < calypsoSpeakUntil;
-      var nod = Math.sin(t * (speaking ? 0.0072 : 0.0011));
-      head.rotation.x = -0.04 + nod * (speaking ? 0.085 : 0.018);
-      head.rotation.y = 0.30 + Math.sin(t * 0.00062) * 0.055;
-      earL.rotation.z = 0.40 + (speaking ? Math.abs(Math.sin(t * 0.011)) * 0.20 : 0.02);
-      micTip.scale.setScalar(speaking ? 1 + 0.3 * Math.sin(t * 0.014) : 1);
-      calypsoStatus.material = speaking ? glowCyan : glowRed;
-      for (var i = 0; i < eqBars.length; i++) {
-        eqBars[i].scale.y = speaking
-          ? 0.45 + Math.abs(Math.sin(t * 0.0058 + i * 1.7)) * 1.05
-          : 0.20 + Math.abs(Math.sin(t * 0.0014 + i)) * 0.18;
-      }
+      liveLamp.visible = speaking ? true : ((((t * 0.0012) | 0) % 2) === 0);
     }
-
     var calypsoBox = new THREE.Box3();
     var calypsoCorner = new THREE.Vector3();
 
@@ -1477,6 +1501,8 @@ window.DelayDarioLounge = (function () {
       shot: SHOT, getView: function () { return view; },
       calypso: calypso,
       calypsoSpeak: calypsoSpeak,
+      setCalypsoCaption: setCalypsoCaption,
+      calypsoCaption: function () { return calypsoCaption; },
       calypsoBounds: calypsoBounds,
       calypsoScreenRect: calypsoScreenRect,
       boardScreenCircle: boardScreenCircle

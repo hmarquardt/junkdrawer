@@ -30,12 +30,42 @@ must carry credit — for example a line in the footer or an "Art credits" note:
 
 ## Calypso (Operation Calypso addendum)
 
-The paddock advisor is not artwork and has no licence to chase. She is
-generated at runtime by `delay-dario/lounge.js` from primitives — a bronze head,
-a comms headset, an ident plate drawn into a canvas texture — and every sound
-she makes is synthesised live with WebAudio. No image, audio file, font or model
-was added to the repository for her. Nothing about her touches the scoring
-model, the hit geometry or the portrait plate.
+Calypso is the horse TIME reported on December 10, 2026 that Dario Amodei talks
+big decisions through with. In the game she is a control-room video feed beside
+the target, labelled **CALYPSO — CHIEF EQUINE ADVISOR**. She is satirical
+scenery: she never covers the scoring disc, never takes a dart and never affects
+the scorecard.
+
+### The photograph
+
+One image, generated once — there was no artwork approval cycle. Prompt and
+pipeline live in `tools/make-calypso-portrait.cjs`:
+
+- `art/out/calypso-portrait.png` — 1536x1024 generation (staging, not committed)
+- `delay-dario/calypso-portrait.jpg` — 768x512 plate that ships
+- `delay-dario/calypso-portrait.js` — the same plate as a data URI, because a
+  `file://` page taints a canvas that draws a local image and WebGL refuses the
+  texture (same constraint as `portrait-board.js`)
+
+### The voice
+
+Six **CC0 1.0** recordings of real horses, sourced through the Openverse API
+from Freesound, trimmed to the strongest window, faded, peak-normalised to
+-3 dBFS and encoded as small mono MP3s by `tools/make-calypso-audio.py`. The
+full machine-readable manifest, including creator and landing page for every
+file, is `delay-dario/audio/CREDITS.json`. CC0 asks for no attribution; it is
+recorded anyway so provenance stays auditable.
+
+| Cue | Source | Creator | Licence |
+|---|---|---|---|
+| `calypso-whinny.mp3` | [Horse_Whinny.wav](https://freesound.org/people/foxen10/sounds/149024) | foxen10 | CC0 1.0 |
+| `calypso-snort.mp3` | [Horse(snort)_2.wav](https://freesound.org/people/o_ciz/sounds/475479) | o_ciz | CC0 1.0 |
+| `calypso-neigh.mp3` | [Excited horse whinny](https://freesound.org/people/craigsmith/sounds/675419) | craigsmith | CC0 1.0 |
+| `calypso-round.mp3` | [Horse_neighing.wav](https://freesound.org/people/Lydmakeren/sounds/510903) | Lydmakeren | CC0 1.0 |
+| `calypso-final-up.mp3` | [Excited horse whinny](https://freesound.org/people/craigsmith/sounds/675419) | craigsmith | CC0 1.0 |
+| `calypso-final-down.mp3` | [Four Horse Snorts](https://freesound.org/people/craigsmith/sounds/437111) | craigsmith | CC0 1.0 |
+
+No font, model or third-party asset was added for her.
 
 ## How the assets are made
 

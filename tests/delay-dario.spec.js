@@ -924,9 +924,9 @@ test('back to title restores the title screen and keeps the scorecard intact', a
 });
 
 /* ------------------------------------------------------------------ *
- * 13. Calypso, the paddock advisor
+ * 13. Calypso: chief equine advisor
  * ------------------------------------------------------------------ */
-test('Calypso stands clear of the target and narrates every throw', async ({ page }) => {
+test('Calypso is on a labelled monitor, clear of the target, and answers after a beat', async ({ page }) => {
   const errors = collectErrors(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await ready(page);
@@ -940,41 +940,48 @@ test('Calypso stands clear of the target and narrates every throw', async ({ pag
       bounds: t.calypso.bounds(),
       rect: t.calypso.screenRect(),
       board: t.calypso.boardCircle(),
-      speaks: t.calypso.speaks(),
-      line: t.calypso.line()
+      caption: t.calypso.caption(),
+      monitor: t.calypso.monitorCaption()
     };
   });
   expect(horse.present).toBe(true);
 
-  /* World space: the bust ends at x < -0.47 while the scoring disc spans
-   * x = ±0.47, so it cannot cover a playable target. */
-  const boardEdge = 0.40 * 1.075;
-  expect(horse.bounds.max.x).toBeLessThan(-boardEdge);
+  /* world space: the monitor ends at x < -0.47 while the disc spans ±0.47 */
+  expect(horse.bounds.max.x).toBeLessThan(-0.40 * 1.075);
 
-  /* Screen space: the projected bust must not touch the projected disc. */
+  // screen space: the projected monitor must not touch the projected disc
   const { rect, board } = horse;
   const nx = Math.max(rect.left, Math.min(board.cx, rect.right));
   const ny = Math.max(rect.top, Math.min(board.cy, rect.bottom));
-  const gap = Math.hypot(board.cx - nx, board.cy - ny) - board.r;
-  expect(gap).toBeGreaterThan(0);
+  expect(Math.hypot(board.cx - nx, board.cy - ny) - board.r).toBeGreaterThan(0);
 
-  // and she is actually visible in the desktop composition
-  const stageBox = await page.locator('#stage').boundingBox();
-  expect(rect.left).toBeLessThan(stageBox.width);
-  expect(rect.right).toBeGreaterThan(0);
-  expect(rect.bottom - rect.top).toBeGreaterThan(60);
+  // it is a visible monitor, not a sliver
+  expect(rect.bottom - rect.top).toBeGreaterThan(80);
 
-  // the panel is attributed to her, and a throw makes her talk
-  await expect(page.locator('.calypsoId')).toContainText('Calypso');
-  const spokeBefore = horse.speaks;
+  // the panel is attributed to her, and the monitor repeats what she says
+  await expect(page.locator('.calypsoId')).toContainText('Chief Equine Advisor');
+  expect(horse.monitor).toBe(horse.caption);
+
+  // the comedic beat: ask, pause, answer
+  const started = Date.now();
   await throwWedge(page, 0, 'treble');
-  const after = await page.evaluate(() => ({
-    speaks: window.__DELAY_DARIO_TEST__.calypso.speaks(),
-    line: window.__DELAY_DARIO_TEST__.calypso.line()
+  const asking = await page.evaluate(() => ({
+    consulting: window.__DELAY_DARIO_TEST__.calypso.consulting(),
+    caption: window.__DELAY_DARIO_TEST__.calypso.caption()
   }));
-  expect(after.speaks).toBeGreaterThan(spokeBefore);
-  expect(after.line.length).toBeGreaterThan(20);
-  await expect(page.locator('#commentary')).toHaveText(after.line);
+  expect(asking.consulting).toBe(true);
+  expect(asking.caption).toBe('CONSULTING CALYPSO…');
+
+  await page.waitForFunction(() => !window.__DELAY_DARIO_TEST__.calypso.consulting(), null, { timeout: 5000 });
+  expect(Date.now() - started).toBeGreaterThanOrEqual(500);
+  const after = await page.evaluate(() => ({
+    caption: window.__DELAY_DARIO_TEST__.calypso.caption(),
+    monitor: window.__DELAY_DARIO_TEST__.calypso.monitorCaption()
+  }));
+  expect(after.caption).not.toBe('CONSULTING CALYPSO…');
+  expect(after.caption.length).toBeGreaterThan(8);
+  expect(after.monitor).toBe(after.caption);
+  await expect(page.locator('#commentary')).toHaveText(after.caption);
 
   expect(errors).toEqual([]);
 });
@@ -1000,41 +1007,124 @@ test('Calypso stays out of the target at every viewport', async ({ page }) => {
   }
 });
 
+test('the recordings and the monitor label are the licensed, shipped ones', async ({ page }) => {
+  const credits = JSON.parse(fs.readFileSync(path.join(ROOT, 'delay-dario/audio/CREDITS.json'), 'utf8'));
+  expect(credits.cues).toHaveLength(6);
+  const names = credits.cues.map((c) => c.file);
+  expect(names.sort()).toEqual([
+    'calypso-final-down.mp3', 'calypso-final-up.mp3', 'calypso-neigh.mp3',
+    'calypso-round.mp3', 'calypso-snort.mp3', 'calypso-whinny.mp3'
+  ]);
+  for (const cue of credits.cues) {
+    expect(cue.licence, cue.file).toContain('CC0');
+    expect(cue.source_page, cue.file).toContain('freesound.org');
+    const fileSize = fs.statSync(path.join(ROOT, 'delay-dario/audio', cue.file)).size;
+    expect(fileSize, cue.file).toBeGreaterThan(3000);
+    expect(fileSize, cue.file).toBeLessThan(120000);
+  }
+
+  // the label is painted on the feed, and the plate is baked for file:// use
+  const lounge = fs.readFileSync(path.join(ROOT, 'delay-dario/lounge.js'), 'utf8');
+  expect(lounge).toContain('CALYPSO — CHIEF EQUINE ADVISOR');
+  expect(fs.existsSync(path.join(ROOT, 'delay-dario/calypso-portrait.js'))).toBe(true);
+  expect(fs.readFileSync(path.join(ROOT, 'delay-dario/calypso-portrait.js'), 'utf8'))
+    .toContain("window.DD_CALYPSO_SRC = 'data:image/jpeg;base64,");
+
+  // the title screen advertises her and the notes cite the real reporting
+  await ready(page);
+  await expect(page.locator('.equine')).toContainText(/now with equine intelligence/i);
+  await page.evaluate(() => { document.getElementById('notes').open = true; });
+  const notes = await page.locator('#notes').innerText();
+  expect(notes).toMatch(/TIME reported on December 10, 2026/i);
+  expect(notes).toMatch(/Calypso/i);
+  expect(notes).toMatch(/fictional/i);
+  const link = await page.getAttribute('#notes a[href*="person-of-the-year-2026-dario-amodei"]', 'href');
+  expect(link).toBe('https://time.com/article/2026/12/10/person-of-the-year-2026-dario-amodei/');
+});
+
 /* ------------------------------------------------------------------ *
- * 14. Sound behaviour: horse foley follows the outcome, mute is mute
+ * 14. Equine reactions: inverted, timed, and muted on demand
  * ------------------------------------------------------------------ */
-test('horse sound effects follow the result and silence stays silent', async ({ page }) => {
+const horseCues = (page) => page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.events()
+  .filter((e) => e.indexOf('horse:') === 0).map((e) => e.slice(6)));
+
+async function settle(page) {
+  await page.waitForFunction(() => !window.__DELAY_DARIO_TEST__.calypso.consulting(), null, { timeout: 5000 });
+}
+
+test('the horse approves of bad policy and disapproves of good policy', async ({ page }) => {
   await ready(page);
   await page.click('#titleStart');
   await startRound(page);
 
-  expect(await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.on())).toBe(true);
+  await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.clear());
+  await throwWedge(page, 0, 'single');            // Open Weights, positive
+  await settle(page);
+  expect(await horseCues(page)).toContain('snort');
+
+  await page.waitForTimeout(1300);                // the anti-machine-gun guard
+  await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.clear());
+  await throwWedge(page, 1, 'single');            // Safety Theater, negative
+  await settle(page);
+  expect(await horseCues(page)).toContain('whinny');
+});
+
+test('three clean throws in a row earn the agitated neigh', async ({ page }) => {
+  await ready(page);
+  await page.click('#titleStart');
+  await startRound(page);
 
   await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.clear());
-  await throwWedge(page, 0, 'treble');        // Open Weights treble: +75
-  let ev = await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.events());
-  expect(ev).toContain('thunk');
-  expect(ev).toContain('whinny');
+  for (const wedge of [0, 2, 4]) {                // three positive zones
+    await throwWedge(page, wedge, 'single');
+    await settle(page);
+    await page.waitForTimeout(120);
+  }
+  const cues = await horseCues(page);
+  expect(cues).toContain('neigh');
+  const caption = await page.evaluate(() => window.__DELAY_DARIO_TEST__.calypso.caption());
+  expect(caption.length).toBeGreaterThan(6);
+});
+
+test('rounds and the final result get their own horse reaction', async ({ page }) => {
+  await ready(page);
+  await page.click('#titleStart');
 
   await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.clear());
-  await throwWedge(page, 1, 'single');        // Safety Theater: negative
-  ev = await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.events());
-  expect(ev).toContain('snort');
+  await startRound(page);
+  for (let d = 0; d < 5; d++) await throwWedge(page, 0, 'treble');   // clears round one
+  await page.waitForFunction(() => window.__DELAY_DARIO_TEST__.snapshot().phase === 'between');
+  await page.waitForTimeout(1800);
+  expect(await horseCues(page)).toContain('round');
 
-  // muted: not a single sound may be played, not even the landing thunk
+  // play out the remaining rounds at speed and listen for the verdict
+  for (let round = 1; round < 3; round++) {
+    await page.evaluate(() => window.__DELAY_DARIO_TEST__.nextRound());
+    await page.waitForFunction(() => window.__DELAY_DARIO_TEST__.snapshot().phase === 'intro');
+    await page.evaluate(() => window.__DELAY_DARIO_TEST__.takeBoard());
+    await page.waitForFunction(() => window.__DELAY_DARIO_TEST__.snapshot().phase === 'play');
+    for (let d = 0; d < 5; d++) await throwWedge(page, 0, 'treble');
+  }
+  await page.waitForFunction(() => window.__DELAY_DARIO_TEST__.snapshot().phase === 'done');
+  await page.waitForTimeout(2000);
+  const cues = await horseCues(page);
+  expect(cues).toContain('finalUp');
+});
+
+test('the sound toggle silences every horse cue', async ({ page }) => {
+  await ready(page);
+  await page.click('#titleStart');
+  await startRound(page);
+
   await page.click('#btnSound');
   expect(await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.on())).toBe(false);
   await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.clear());
-  await throwWedge(page, 2, 'double');
+  await throwWedge(page, 1, 'single');           // negative: would whinny
+  await settle(page);
   expect(await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.events())).toEqual([]);
-
-  // unmuted: the stable is audible again
-  await page.click('#btnSound');
-  await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.clear());
-  await throwWedge(page, 4, 'treble');
-  ev = await page.evaluate(() => window.__DELAY_DARIO_TEST__.audio.events());
-  expect(ev).toContain('whinny');
-  expect(ev).toContain('chordUp');
+  // the advice still lands; only the sound is muted
+  const caption = await page.evaluate(() => window.__DELAY_DARIO_TEST__.calypso.caption());
+  expect(caption).not.toBe('CONSULTING CALYPSO…');
 });
 
 /* ------------------------------------------------------------------ *
