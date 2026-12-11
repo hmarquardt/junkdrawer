@@ -243,7 +243,7 @@
     var stage = $('stage');
     if (!T) { fail('The local Three.js engine did not load', 'The scorecard, throw button and keyboard controls still work.'); return; }
     try {
-      renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     } catch (e) {
       fail('WebGL is unavailable in this browser', 'Enable hardware acceleration, or play with the throw button and keyboard.');
       return;
@@ -892,6 +892,9 @@
     S.throwNo++;
     S.phase = 'flight';
     var res = M.evaluate(x, y);
+    /* Stick a real dart in the board. Without this the button and the
+     * deterministic harness scored throws that left no visible trace. */
+    if (lounge) lounge.spawnDart(x, y);
     landing(res, { x: x, y: y });
     return res;
   }

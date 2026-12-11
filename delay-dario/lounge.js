@@ -162,6 +162,7 @@ window.DelayDarioLounge = (function () {
   var PORTRAIT_SRC = (typeof window !== 'undefined' && window.DD_PORTRAIT_SRC) || '';
   var PORTRAIT_SCALE = 1.06;    // fills the policy ring the way the approved mockup does
   var PORTRAIT_SHIFT = 0.075;   // drops the crown sigil onto the brow, not the nose
+  var boardMarkers = [];
   var portraitImg = null;
   var portraitQueue = [];
   var portraitRequested = false;
@@ -386,6 +387,30 @@ window.DelayDarioLounge = (function () {
       g.restore();
     });
     g.restore();
+
+    /* --- landed-dart markers -----------------------------------------
+     * Painted into the face texture, so every throw leaves a persistent,
+     * unmissable stamp on the policy target it hit. */
+    for (var mi = 0; mi < boardMarkers.length; mi++) {
+      var mk = boardMarkers[mi];
+      var mx = C + (mk.dx / R) * C;
+      var my = C - (mk.dy / R) * C;
+      var ring = S * 0.030;
+      g.save();
+      g.translate(mx, my);
+      g.shadowColor = 'rgba(0,0,0,0.95)';
+      g.shadowBlur = S * 0.014;
+      g.strokeStyle = mk.sign > 0 ? 'rgba(210,250,255,0.98)' : 'rgba(255,200,208,0.98)';
+      g.lineWidth = S * 0.0062;
+      g.beginPath(); g.arc(0, 0, ring, 0, TAU); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,0.62)';
+      g.lineWidth = S * 0.0022;
+      g.beginPath(); g.arc(0, 0, ring * 1.55, 0, TAU); g.stroke();
+      g.shadowBlur = 0;
+      g.fillStyle = mk.sign > 0 ? 'rgba(99,226,255,1)' : 'rgba(255,53,70,1)';
+      g.beginPath(); g.arc(0, 0, S * 0.011, 0, TAU); g.fill();
+      g.restore();
+    }
 
     return c;
   }
@@ -632,7 +657,9 @@ window.DelayDarioLounge = (function () {
     var reduce = !!opts.reducedMotion;
 
     var scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x030507);
+    /* The approved environment photograph is the stage backdrop (CSS). The
+     * canvas renders only the interactive furniture, so it stays transparent. */
+    scene.background = null;
     scene.fog = new THREE.FogExp2(0x04070a, 0.055);
 
     var camera = new THREE.PerspectiveCamera(41, 1.6, 0.05, 60);
@@ -650,7 +677,7 @@ window.DelayDarioLounge = (function () {
     /* ---- camera rig -------------------------------------------------- */
     var SHOT = {
       wide: { pos: new THREE.Vector3(1.02, 1.48, 2.86), target: new THREE.Vector3(-0.42, 1.52, 0.28), fov: 52 },
-      aim: { pos: new THREE.Vector3(0, 1.66, 2.22), target: new THREE.Vector3(0, CENTER_Y, 0), fov: 45 }
+      aim: { pos: new THREE.Vector3(0, 1.662, 1.95), target: new THREE.Vector3(0, CENTER_Y, 0), fov: 45 }
     };
     var view = 1;
     var camTarget = new THREE.Vector3().copy(SHOT.aim.target);
@@ -969,7 +996,7 @@ window.DelayDarioLounge = (function () {
       emissive: 0x1d5568, emissiveIntensity: 0.9
     });
     var TIP_LEN = 0.026;
-    var DART_SCALE = 1.32;
+    var DART_SCALE = 2.35;
 
     function makeDart(alt) {
       var outer = new THREE.Group();
@@ -1020,11 +1047,31 @@ window.DelayDarioLounge = (function () {
     function spawnDart(dx, dy, rollSeed) {
       var d = makeDart(live.length % 2 === 1);
       if (rollSeed !== undefined) d.children[0].rotation.y = rollSeed;
-      d.position.set(dx, CENTER_Y + dy, FACE_Z + TIP_LEN * DART_SCALE);
-      d.userData.hit = { dx: dx, dy: dy };
-      dartsGroup.add(d);
-      live.push(d);
-      return d;
+      /* The aimed camera looks straight down the throw line, so a dart left
+       * square to the board foreshortens to nothing. Hang it off a pivot that
+       * droops the tail the way a landed dart actually sits. The pivot owns the
+       * position, so the dart keeps its own orientation. */
+      var pivot = new THREE.Group();
+      pivot.add(d);
+      pivot.position.set(dx, CENTER_Y + dy, FACE_Z + TIP_LEN * DART_SCALE);
+      pivot.rotation.set(0.62 + (live.length % 3) * 0.08, 0, live.length % 2 ? 0.18 : -0.16);
+      pivot.userData.hit = { dx: dx, dy: dy };
+      dartsGroup.add(pivot);
+      live.push(pivot);
+      var ev = evaluate(dx, dy);
+      markHit(dx, dy, ev && ev.value ? (ev.value > 0 ? 1 : -1) : 0);
+      return pivot;
+    }
+
+    /* Repaint the board with every landed dart stamped into it. */
+    function repaintFace() {
+      boardFaceCanvas(2048, faceCv);
+      faceTex.needsUpdate = true;
+    }
+
+    function markHit(dx, dy, sign) {
+      boardMarkers.push({ dx: dx, dy: dy, sign: sign });
+      repaintFace();
     }
 
     function clearDarts() {
@@ -1033,6 +1080,8 @@ window.DelayDarioLounge = (function () {
         d.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
       });
       live.length = 0;
+      boardMarkers.length = 0;
+      repaintFace();
     }
 
     function dartCount() { return live.length; }
@@ -1126,6 +1175,18 @@ window.DelayDarioLounge = (function () {
       if (scene.environment) scene.environment.dispose();
       renderer.dispose();
     }
+
+    /* ---- approved environment is the backdrop ------------------------
+     * The room built above is the procedural fallback that made the stage
+     * read as a black rectangle. The stage now composites the approved
+     * photograph, so park the shell and keep only the interactive props. */
+    var shell = new THREE.Group();
+    root.children.slice().forEach(function (child) {
+      if (child === boardGroup || child === halo || child === dartsGroup || child.isLight) return;
+      shell.add(child);
+    });
+    shell.visible = false;
+    root.add(shell);
 
     return {
       THREE: THREE,

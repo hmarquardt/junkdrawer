@@ -77,6 +77,8 @@ async function throwBull(page) {
     null, { timeout: 15000 });
 
   await page.waitForTimeout(700);           // camera settles into the aimed view
+  await page.evaluate(() => window.__DELAY_DARIO_TEST__.setAim(0, 0));
+  await page.waitForTimeout(420);
   const aimShot = path.join(OUT, '6-aiming-' + W + '.png');
   await page.screenshot({ path: aimShot });
   console.log('wrote ' + aimShot);
@@ -84,6 +86,7 @@ async function throwBull(page) {
   await throwWedge(page, 0, 'treble');      // Open Weights, treble
   await throwBull(page);                    // Man of the Year
   await throwWedge(page, 4, 'double');      // Accelerationism, double
+  await page.evaluate(() => window.__DELAY_DARIO_TEST__.setAim(0, 0));
   await page.waitForTimeout(1100);          // let the camera and floaters settle
 
   const playShot = path.join(OUT, '4-gameplay-' + W + '.png');
