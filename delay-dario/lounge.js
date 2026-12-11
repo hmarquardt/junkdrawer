@@ -147,357 +147,370 @@ window.DelayDarioLounge = (function () {
     return t;
   }
 
-  /* Ramp a greyscale portrait into an obsidian→cyan duotone and lay a scan
-   * pattern over it, so the face reads as a cold instrument reading rather
-   * than a photograph. */
-  var DUOTONE = [
-    [0.00, 2, 4, 7],
-    [0.16, 4, 11, 16],
-    [0.30, 6, 22, 32],
-    [0.44, 9, 40, 56],
-    [0.58, 14, 70, 94],
-    [0.70, 24, 112, 142],
-    [0.81, 44, 158, 188],
-    [0.90, 92, 202, 226],
-    [0.96, 156, 232, 246],
-    [1.00, 214, 249, 255]
-  ];
-
-  function rampAt(l) {
-    var i = 0;
-    while (i < DUOTONE.length - 2 && l > DUOTONE[i + 1][0]) i++;
-    var a = DUOTONE[i], b = DUOTONE[i + 1];
-    var t = (l - a[0]) / (b[0] - a[0] || 1);
-    t = Math.max(0, Math.min(1, t));
-    return [a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t];
-  }
-
-  function duotoneScan(canvas, strength) {
-    var g = canvas.getContext('2d');
-    var w = canvas.width, h = canvas.height;
-    var img = g.getImageData(0, 0, w, h);
-    var d = img.data;
-    var k = strength === undefined ? 1 : strength;
-    var n = w * h;
-    var lum = new Float32Array(n);
-
-    for (var i = 0, p = 0; i < n; i++, p += 4) {
-      lum[i] = (0.2126 * d[p] + 0.7152 * d[p + 1] + 0.0722 * d[p + 2]) / 255;
-    }
-
-    for (var y = 0; y < h; y++) {
-      for (var x = 0; x < w; x++) {
-        var idx = y * w + x;
-        var p2 = idx * 4;
-        var L = Math.pow(lum[idx], 1.34);
-
-        /* cheap gradient: bright contours on the features make the portrait
-         * read as a scanned surface rather than a painted face */
-        var xm = x > 0 ? lum[idx - 1] : lum[idx];
-        var xp = x < w - 1 ? lum[idx + 1] : lum[idx];
-        var ym = y > 0 ? lum[idx - w] : lum[idx];
-        var yp = y < h - 1 ? lum[idx + w] : lum[idx];
-        var edge = Math.min(1, (Math.abs(xp - xm) + Math.abs(yp - ym)) * 3.4);
-
-        var rgb = rampAt(L);
-        var r0 = rgb[0] + edge * 92;
-        var g0 = rgb[1] + edge * 128;
-        var b0 = rgb[2] + edge * 132;
-
-        d[p2] = Math.min(255, r0) * k + d[p2] * (1 - k);
-        d[p2 + 1] = Math.min(255, g0) * k + d[p2 + 1] * (1 - k);
-        d[p2 + 2] = Math.min(255, b0) * k + d[p2 + 2] * (1 - k);
-        d[p2 + 3] = 255;
-      }
-    }
-
-    for (var sy = 0; sy < h; sy++) {
-      if (sy % 3 !== 0) continue;
-      var row = sy * w * 4;
-      for (var sx = 0; sx < w; sx++) {
-        var pp = row + sx * 4;
-        d[pp] *= 0.70; d[pp + 1] *= 0.78; d[pp + 2] *= 0.82;
-      }
-    }
-    g.putImageData(img, 0, 0);
-    return canvas;
-  }
-
   /* ------------------------------------------------------------------ *
    * The portrait
    *
-   * A composed, dignified stylised likeness: short curly hair, rounded
-   * rectangular glasses, neutral expression. Drawn in greyscale, then ramped
-   * into duotone by duotoneScan. Explicitly a caricature, never a photograph,
-   * and never injured.
+   * The board face is the approved key-art portrait, derived from licensed
+   * photography (see delay-dario/art/CREDITS.md) and shipped as one pre-graded
+   * plate. It is drawn as-is: the duotone pipeline it replaces flattened the
+   * likeness, and the plate already carries the cold key light and crimson rim
+   * the art direction calls for.
    * ------------------------------------------------------------------ */
-  var FACE = {
-    S: 1024,
-    cx: 512,
-    top: 100,       // crown
-    chin: 800,
-    browY: 380,
-    eyeY: 414,
-    noseY: 548,
-    mouthY: 652,
-    earY: 470,
-    hairline: 186
-  };
+  /* The plate ships as a data URI (delay-dario/portrait-board.js) so drawing it
+   * into the texture canvas never taints it: file:// pages cannot upload a
+   * tainted canvas to WebGL. */
+  var PORTRAIT_SRC = (typeof window !== 'undefined' && window.DD_PORTRAIT_SRC) || '';
+  var PORTRAIT_SCALE = 1.06;    // fills the policy ring the way the approved mockup does
+  var PORTRAIT_SHIFT = 0.075;   // drops the crown sigil onto the brow, not the nose
+  var boardMarkers = [];
+  var faceUsesPortrait = false;
+  var portraitImg = null;
+  var portraitQueue = [];
+  var portraitRequested = false;
 
-  function faceCanvas() {
-    var S = FACE.S, cx = FACE.cx;
-    var c = canvas2d(S, S), g = c.getContext('2d');
-    g.fillStyle = '#000';
-    g.fillRect(0, 0, S, S);
+  function loadPortrait(cb) {
+    if (portraitImg) { if (cb) cb(); return; }
+    if (!PORTRAIT_SRC) return;
+    if (cb) portraitQueue.push(cb);
+    if (portraitRequested) return;
+    portraitRequested = true;
+    var im = new Image();
+    im.onload = function () {
+      portraitImg = im;
+      var q = portraitQueue.slice();
+      portraitQueue.length = 0;
+      q.forEach(function (fn) { fn(); });
+    };
+    im.onerror = function () { portraitQueue.length = 0; };
+    im.src = PORTRAIT_SRC;
+  }
 
-    function radial(x, y, r0, r1, inner, outer) {
-      var gr = g.createRadialGradient(x, y, r0, x, y, r1);
-      gr.addColorStop(0, inner);
-      gr.addColorStop(1, outer);
-      return gr;
-    }
+  /* ------------------------------------------------------------------ *
+   * Calypso's monitor feed
+   *
+   * One generated photograph (delay-dario/calypso-portrait.jpg), shipped as a
+   * data URI in calypso-portrait.js for the same reason the board portrait is:
+   * a file:// page cannot upload a tainted canvas to WebGL.
+   * ------------------------------------------------------------------ */
+  var CALYPSO_SRC = (typeof window !== 'undefined' && window.DD_CALYPSO_SRC) || '';
+  var calypsoImg = null;
+  var calypsoQueue = [];
+  var calypsoAsking = false;
 
-    /* --- shoulders and jacket ------------------------------------- */
-    var jacket = g.createLinearGradient(0, 840, 0, S);
-    jacket.addColorStop(0, '#2e2e2e');
-    jacket.addColorStop(1, '#141414');
-    g.fillStyle = jacket;
-    g.beginPath();
-    g.moveTo(cx - 470, S);
-    g.bezierCurveTo(cx - 430, 900, cx - 260, 855, cx - 120, 838);
-    g.lineTo(cx + 120, 838);
-    g.bezierCurveTo(cx + 260, 855, cx + 430, 900, cx + 470, S);
-    g.closePath();
-    g.fill();
+  function loadCalypso(cb) {
+    if (calypsoImg) { if (cb) cb(); return; }
+    if (!CALYPSO_SRC) return;
+    if (cb) calypsoQueue.push(cb);
+    if (calypsoAsking) return;
+    calypsoAsking = true;
+    var im = new Image();
+    im.onload = function () {
+      calypsoImg = im;
+      var q = calypsoQueue.slice();
+      calypsoQueue.length = 0;
+      q.forEach(function (fn) { fn(); });
+    };
+    im.onerror = function () { calypsoQueue.length = 0; };
+    im.src = CALYPSO_SRC;
+  }
 
-    // shirt collar
-    g.fillStyle = '#d8d8d8';
-    g.beginPath();
-    g.moveTo(cx - 104, 840);
-    g.lineTo(cx, 968);
-    g.lineTo(cx + 104, 840);
-    g.closePath();
-    g.fill();
-
-    // lapels
-    g.strokeStyle = 'rgba(180,180,180,0.30)';
-    g.lineWidth = 4;
-    g.beginPath(); g.moveTo(cx - 122, 842); g.lineTo(cx - 26, 986); g.stroke();
-    g.beginPath(); g.moveTo(cx + 122, 842); g.lineTo(cx + 26, 986); g.stroke();
-
-    /* --- neck ------------------------------------------------------ */
-    g.fillStyle = '#8f8f8f';
-    g.beginPath();
-    g.moveTo(cx - 108, 742);
-    g.lineTo(cx - 96, 856);
-    g.lineTo(cx + 96, 856);
-    g.lineTo(cx + 108, 742);
-    g.closePath();
-    g.fill();
-    g.fillStyle = radial(cx, 790, 20, 150, 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0)');
-    g.fillRect(cx - 120, 740, 240, 120);
-
-    /* --- head silhouette ------------------------------------------- */
-    g.fillStyle = '#cfcfcf';
-    g.beginPath();
-    g.moveTo(cx, 108);
-    g.bezierCurveTo(cx + 150, 108, cx + 236, 210, cx + 244, 388);
-    g.bezierCurveTo(cx + 250, 520, cx + 226, 664, cx + 132, 754);
-    g.bezierCurveTo(cx + 86, 796, cx + 36, 806, cx, 806);
-    g.bezierCurveTo(cx - 36, 806, cx - 86, 796, cx - 132, 754);
-    g.bezierCurveTo(cx - 226, 664, cx - 250, 520, cx - 244, 388);
-    g.bezierCurveTo(cx - 236, 210, cx - 150, 108, cx, 108);
-    g.closePath();
-    g.fill();
-
-    /* --- modelling: light from upper left, cold rim on the right --- */
-    g.fillStyle = radial(cx - 70, 300, 30, 300, 'rgba(255,255,255,0.22)', 'rgba(255,255,255,0)');
-    g.fillRect(0, 0, S, S);
-    // temple + cheek shadow (right)
-    g.fillStyle = radial(cx + 210, 470, 20, 190, 'rgba(0,0,0,0.40)', 'rgba(0,0,0,0)');
-    g.fillRect(0, 0, S, S);
-    // temple + cheek shadow (left)
-    g.fillStyle = radial(cx - 216, 470, 20, 170, 'rgba(0,0,0,0.34)', 'rgba(0,0,0,0)');
-    g.fillRect(0, 0, S, S);
-    // under-eye hollows
-    g.fillStyle = radial(cx - 118, 470, 6, 78, 'rgba(0,0,0,0.32)', 'rgba(0,0,0,0)');
-    g.fillRect(0, 0, S, S);
-    g.fillStyle = radial(cx + 118, 470, 6, 78, 'rgba(0,0,0,0.32)', 'rgba(0,0,0,0)');
-    g.fillRect(0, 0, S, S);
-    // jaw + chin
-    g.fillStyle = radial(cx, 760, 20, 170, 'rgba(0,0,0,0.34)', 'rgba(0,0,0,0)');
-    g.fillRect(0, 0, S, S);
-    // forehead
-    g.fillStyle = radial(cx - 20, 250, 20, 190, 'rgba(255,255,255,0.16)', 'rgba(255,255,255,0)');
-    g.fillRect(0, 0, S, S);
-
-    /* --- ears ------------------------------------------------------ */
-    [-1, 1].forEach(function (s) {
-      g.fillStyle = '#c4c4c4';
-      g.beginPath();
-      g.ellipse(cx + s * 240, FACE.earY, 30, 62, s * 0.12, 0, TAU);
-      g.fill();
-      g.strokeStyle = 'rgba(0,0,0,0.42)';
-      g.lineWidth = 5;
-      g.beginPath();
-      g.ellipse(cx + s * 240, FACE.earY, 15, 36, s * 0.12, 0, TAU);
-      g.stroke();
+  /* Greedy wrap for the advisory line, capped at two lines. */
+  function wrapText(g, text, maxW, maxLines) {
+    var words = String(text).split(/\s+/);
+    var lines = [], line = '';
+    words.forEach(function (word) {
+      var next = line ? line + ' ' + word : word;
+      if (line && g.measureText(next).width > maxW) { lines.push(line); line = word; }
+      else line = next;
     });
+    if (line) lines.push(line);
+    if (lines.length > maxLines) {
+      lines = lines.slice(0, maxLines);
+      lines[maxLines - 1] = lines[maxLines - 1].replace(/[\s,;:]+$/, '') + '…';
+    }
+    return lines;
+  }
 
-    /* --- hair: short, dense, curly -------------------------------- */
-    g.fillStyle = '#2b2b2b';
-    g.beginPath();
-    g.moveTo(cx - 252, 452);
-    g.bezierCurveTo(cx - 266, 246, cx - 172, 88, cx, 88);
-    g.bezierCurveTo(cx + 172, 88, cx + 266, 246, cx + 252, 452);
-    g.bezierCurveTo(cx + 244, 332, cx + 186, 244, cx + 116, 216);
-    g.bezierCurveTo(cx + 58, 196, cx - 58, 196, cx - 116, 216);
-    g.bezierCurveTo(cx - 186, 244, cx - 244, 332, cx - 252, 452);
-    g.closePath();
-    g.fill();
+  function calypsoFeedCanvas(img, caption, scale, target) {
+    var W = 640, H = 456, PHOTO = 312;
+    var c = target || canvas2d(W, H), g = c.getContext('2d');
+    g.setTransform(scale || 1, 0, 0, scale || 1, 0, 0);
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = '#05080c';
+    g.fillRect(0, 0, W, H);
 
-    // sideburns
-    [-1, 1].forEach(function (s) {
-      g.fillStyle = '#2f2f2f';
-      g.beginPath();
-      g.moveTo(cx + s * 232, 300);
-      g.bezierCurveTo(cx + s * 248, 340, cx + s * 248, 380, cx + s * 236, 402);
-      g.lineTo(cx + s * 216, 396);
-      g.bezierCurveTo(cx + s * 226, 366, cx + s * 224, 330, cx + s * 212, 300);
-      g.closePath();
-      g.fill();
-    });
-
-    // curl clusters over the mass
-    var curls = rng(77123);
-    for (var ci = 0; ci < 150; ci++) {
-      var ang = Math.PI * (1.06 + curls() * 0.88);
-      var rad = 150 + curls() * 105;
-      var hx = cx + Math.cos(ang) * rad * 1.0;
-      var hy = 300 + Math.sin(ang) * rad * 0.96;
-      if (hy > 430) continue;
-      var tone = 26 + Math.floor(curls() * 46);
-      g.fillStyle = 'rgba(' + tone + ',' + (tone + 2) + ',' + (tone + 6) + ',0.85)';
-      g.beginPath();
-      g.arc(hx, hy, 9 + curls() * 15, 0, TAU);
-      g.fill();
+    if (img && img.width) {
+      var s = Math.max(W / img.width, PHOTO / img.height);
+      var dw = img.width * s, dh = img.height * s;
+      g.drawImage(img, (W - dw) / 2, (PHOTO - dh) * 0.42, dw, dh);
+    } else {
+      g.fillStyle = '#0a1016';
+      g.fillRect(0, 0, W, PHOTO);
     }
 
-    /* --- brows ----------------------------------------------------- */
-    g.strokeStyle = '#232323';
-    g.lineWidth = 16;
-    g.lineCap = 'round';
-    g.beginPath();
-    g.moveTo(cx - 178, 372);
-    g.quadraticCurveTo(cx - 122, 344, cx - 58, 364);
-    g.stroke();
-    g.beginPath();
-    g.moveTo(cx + 58, 364);
-    g.quadraticCurveTo(cx + 122, 344, cx + 178, 372);
-    g.stroke();
+    // grade the lower half of the frame so the chrome stays legible
+    var gr = g.createLinearGradient(0, PHOTO * 0.5, 0, PHOTO);
+    gr.addColorStop(0, 'rgba(4,7,10,0)');
+    gr.addColorStop(1, 'rgba(4,7,10,0.90)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, W, PHOTO);
+    g.fillStyle = 'rgba(0,0,0,0.15)';
+    for (var y = 0; y < PHOTO; y += 3) g.fillRect(0, y, W, 1);
 
-    /* --- eyes ------------------------------------------------------ */
-    [-1, 1].forEach(function (s) {
-      var ex = cx + s * 118;
-      g.fillStyle = '#ececec';
-      g.beginPath();
-      g.ellipse(ex, 406, 42, 21, 0, 0, TAU);
-      g.fill();
-      g.fillStyle = '#2c2c2c';
-      g.beginPath(); g.arc(ex, 406, 14, 0, TAU); g.fill();
-      g.fillStyle = '#080808';
-      g.beginPath(); g.arc(ex, 406, 6.5, 0, TAU); g.fill();
-      g.fillStyle = 'rgba(255,255,255,0.9)';
-      g.beginPath(); g.arc(ex - 5, 400, 4, 0, TAU); g.fill();
-      g.strokeStyle = 'rgba(18,18,18,0.85)';
-      g.lineWidth = 5;
-      g.beginPath();
-      g.ellipse(ex, 406, 42, 21, 0, Math.PI * 1.06, Math.PI * 1.94);
-      g.stroke();
-    });
+    g.textAlign = 'left';
+    g.textBaseline = 'alphabetic';
+    g.fillStyle = 'rgba(159,242,255,0.92)';
+    g.font = 'bold 15px ui-monospace, "SF Mono", Menlo, monospace';
+    g.fillText('CAM 04', 40, 26);
+    g.textAlign = 'right';
+    g.fillText('LIVE FEED', W - 16, 26);
+    g.textAlign = 'left';
 
-    /* --- glasses: rounded rectangles, the most recognisable cue ----- */
-    function roundRect(x, y, w, h, r) {
-      g.beginPath();
-      g.moveTo(x + r, y);
-      g.lineTo(x + w - r, y);
-      g.quadraticCurveTo(x + w, y, x + w, y + r);
-      g.lineTo(x + w, y + h - r);
-      g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-      g.lineTo(x + r, y + h);
-      g.quadraticCurveTo(x, y + h, x, y + h - r);
-      g.lineTo(x, y + r);
-      g.quadraticCurveTo(x, y, x + r, y);
-      g.closePath();
-    }
-    g.fillStyle = 'rgba(140,170,188,0.13)';
-    roundRect(cx - 200, 350, 164, 108, 30); g.fill();
-    roundRect(cx + 36, 350, 164, 108, 30); g.fill();
-    g.strokeStyle = '#181818';
-    g.lineWidth = 12;
-    roundRect(cx - 200, 350, 164, 108, 30); g.stroke();
-    roundRect(cx + 36, 350, 164, 108, 30); g.stroke();
-    g.lineWidth = 10;
-    g.beginPath(); g.moveTo(cx - 38, 392); g.quadraticCurveTo(cx, 378, cx + 38, 392); g.stroke();
-    g.beginPath(); g.moveTo(cx - 198, 392); g.lineTo(cx - 240, 386); g.stroke();
-    g.beginPath(); g.moveTo(cx + 198, 392); g.lineTo(cx + 240, 386); g.stroke();
-    // lens glint
-    g.fillStyle = 'rgba(255,255,255,0.16)';
-    g.beginPath(); g.ellipse(cx - 158, 380, 34, 16, -0.5, 0, TAU); g.fill();
-    g.beginPath(); g.ellipse(cx + 78, 380, 34, 16, -0.5, 0, TAU); g.fill();
+    // ident band
+    g.fillStyle = 'rgba(4,7,10,0.96)';
+    g.fillRect(0, PHOTO, W, H - PHOTO);
+    g.fillStyle = '#63e2ff';
+    g.fillRect(0, PHOTO, W, 3);
+    g.fillStyle = 'rgba(232,250,255,0.98)';
+    g.font = 'bold 25px "Helvetica Neue", Arial, sans-serif';
+    g.fillText('CALYPSO — CHIEF EQUINE ADVISOR', 22, PHOTO + 36);
 
-    /* --- nose ------------------------------------------------------ */
-    g.fillStyle = radial(cx + 18, 470, 4, 92, 'rgba(0,0,0,0.30)', 'rgba(0,0,0,0)');
-    g.fillRect(0, 0, S, S);
-    g.fillStyle = radial(cx - 16, 522, 2, 48, 'rgba(255,255,255,0.20)', 'rgba(255,255,255,0)');
-    g.fillRect(0, 0, S, S);
-    g.fillStyle = 'rgba(0,0,0,0.26)';
-    g.beginPath(); g.ellipse(cx - 48, 552, 22, 15, 0, 0, TAU); g.fill();
-    g.beginPath(); g.ellipse(cx + 48, 552, 22, 15, 0, 0, TAU); g.fill();
-    g.fillStyle = 'rgba(0,0,0,0.62)';
-    g.beginPath(); g.ellipse(cx - 36, 558, 10, 6, 0, 0, TAU); g.fill();
-    g.beginPath(); g.ellipse(cx + 36, 558, 10, 6, 0, 0, TAU); g.fill();
+    // the advisory line
+    g.fillStyle = 'rgba(198,240,255,0.95)';
+    g.font = 'bold 21px ui-monospace, "SF Mono", Menlo, monospace';
+    var lines = wrapText(g, caption || '', W - 44, 2);
+    lines.forEach(function (ln, i) { g.fillText(ln, 22, PHOTO + 74 + i * 28); });
 
-    /* --- mouth: closed, level, composed ---------------------------- */
-    g.strokeStyle = 'rgba(26,26,26,0.80)';
-    g.lineWidth = 7;
-    g.lineCap = 'round';
-    g.beginPath(); g.moveTo(cx - 76, 652); g.quadraticCurveTo(cx, 646, cx + 76, 652); g.stroke();
-    g.strokeStyle = 'rgba(255,255,255,0.13)';
-    g.lineWidth = 8;
-    g.beginPath(); g.moveTo(cx - 54, 668); g.quadraticCurveTo(cx, 674, cx + 54, 668); g.stroke();
-    g.fillStyle = 'rgba(0,0,0,0.16)';
-    g.beginPath(); g.ellipse(cx, 618, 15, 9, 0, 0, TAU); g.fill();
-
-    /* --- stubble --------------------------------------------------- */
-    var stub = rng(31415);
-    for (var si = 0; si < 3000; si++) {
-      var ux = (stub() - 0.5) * 400;
-      var uy = 600 + stub() * 190;
-      if ((ux * ux) / (190 * 190) + ((uy - 700) * (uy - 700)) / (120 * 120) > 1) continue;
-      g.fillStyle = 'rgba(0,0,0,' + (0.05 + stub() * 0.10).toFixed(3) + ')';
-      g.fillRect(cx + ux, uy, 1.6, 1.6);
-    }
-
+    // a thin tail so the captions always look like a lower third
+    g.fillStyle = 'rgba(255,90,110,0.9)';
+    g.fillRect(22, H - 18, 54, 3);
     return c;
+  }
+
+  /* Laid down first so every ring, wedge and label stays on top of the face. */
+  function paintPortrait(g, S) {
+    if (!portraitImg) {
+      g.fillStyle = '#05080c';
+      g.fillRect(0, 0, S, S);
+      return false;
+    }
+    g.save();
+    g.translate(S / 2, S / 2 + S * PORTRAIT_SHIFT);
+    g.scale(PORTRAIT_SCALE, PORTRAIT_SCALE);
+    g.drawImage(portraitImg, -S / 2, -S / 2, S, S);
+    g.restore();
+    return true;
   }
 
   /* ------------------------------------------------------------------ *
    * The board face: portrait + targeting overlay + policy ring
    * ------------------------------------------------------------------ */
-  function boardFaceCanvas(S) {
-    var c = canvas2d(S, S), g = c.getContext('2d');
-    var C = S / 2, Rp = C;
-
+  /* ------------------------------------------------------------------ *
+   * Award branding plate
+   *
+   * The portrait is the tournament's brand, not its target. It hangs beside
+   * the board as the award medallion: same plate the title screen and the
+   * social card use, mounted where a dart cannot reach it.
+   * ------------------------------------------------------------------ */
+  function brandingCanvas(S, target) {
+    var c = target || canvas2d(S, S), g = c.getContext('2d');
+    g.clearRect(0, 0, S, S);
     g.fillStyle = '#04070a';
     g.fillRect(0, 0, S, S);
 
-    /* the face, scaled to sit inside the policy ring and duotoned */
-    var face = duotoneScan(faceCanvas());
-    g.imageSmoothingEnabled = true;
-    g.imageSmoothingQuality = 'high';
-    var fs = S * 0.92, fo = (S - fs) / 2;
-    g.drawImage(face, fo, fo - S * 0.01, fs, fs);
+    if (portraitImg) {
+      var s = Math.max(S / portraitImg.width, S / portraitImg.height);
+      var w = portraitImg.width * s, h = portraitImg.height * s;
+      g.drawImage(portraitImg, (S - w) / 2, (S - h) * 0.44, w, h);
+    }
+
+    // cold/warm wash so the plate sits inside the room's grade
+    var wash = g.createLinearGradient(0, 0, S * 0.9, S);
+    wash.addColorStop(0, 'rgba(10,44,64,0.30)');
+    wash.addColorStop(0.55, 'rgba(4,8,12,0.12)');
+    wash.addColorStop(1, 'rgba(70,10,18,0.34)');
+    g.fillStyle = wash;
+    g.fillRect(0, 0, S, S);
+
+    // caption band
+    var band = S * 0.20;
+    var grd = g.createLinearGradient(0, S - band * 1.6, 0, S);
+    grd.addColorStop(0, 'rgba(4,7,10,0)');
+    grd.addColorStop(0.55, 'rgba(4,7,10,0.86)');
+    grd.addColorStop(1, 'rgba(4,7,10,0.97)');
+    g.fillStyle = grd;
+    g.fillRect(0, S - band * 1.6, S, band * 1.6);
+
+    g.fillStyle = 'rgba(0,0,0,0.14)';
+    for (var y = 0; y < S; y += 3) g.fillRect(0, y, S, 1);
+
+    g.strokeStyle = 'rgba(120,225,255,0.30)';
+    g.lineWidth = 2;
+    g.strokeRect(1, 1, S - 2, S - 2);
+    g.fillStyle = 'rgba(255,60,80,0.92)';
+    g.fillRect(1, 1, 6, S - 2);
+
+    g.textAlign = 'left';
+    g.textBaseline = 'alphabetic';
+    g.fillStyle = 'rgba(255,96,114,0.95)';
+    g.font = 'bold ' + Math.round(S * 0.030) + 'px ui-monospace, Menlo, monospace';
+    g.fillText('PERSON OF THE YEAR', S * 0.07, S - band * 0.62);
+    g.fillStyle = 'rgba(232,250,255,0.96)';
+    g.font = 'bold ' + Math.round(S * 0.040) + 'px "Helvetica Neue", Arial, sans-serif';
+    g.fillText('MMXXVI', S * 0.07, S - band * 0.20);
+    return c;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Policy symbols
+   *
+   * The scoring target is a policy board: twelve positions, each with its own
+   * symbol, plus the award seal in the bull. The portrait is branding, not a
+   * thing to throw at, so nothing here draws a face.
+   * ------------------------------------------------------------------ */
+  function drawPolicySymbol(g, i, x, y, s, color) {
+    g.save();
+    g.translate(x, y);
+    g.strokeStyle = color;
+    g.fillStyle = color;
+    g.lineWidth = Math.max(2, s * 0.15);
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.beginPath();
+
+    switch (i) {
+      case 0:   // Open Weights — padlock, shackle open
+        g.strokeRect(-s * 0.55, -s * 0.10, s * 1.10, s * 0.85);
+        g.beginPath();
+        g.arc(s * 0.22, -s * 0.22, s * 0.34, Math.PI, Math.PI * 1.95);
+        g.stroke();
+        break;
+      case 1:   // Safety Theater — mask
+        g.beginPath();
+        g.ellipse(0, 0, s * 0.62, s * 0.52, 0, 0, TAU);
+        g.stroke();
+        g.beginPath();
+        g.arc(-s * 0.24, -s * 0.05, s * 0.09, 0, TAU);
+        g.arc(s * 0.24, -s * 0.05, s * 0.09, 0, TAU);
+        g.fill();
+        g.beginPath();
+        g.arc(0, s * 0.10, s * 0.26, 0.15 * Math.PI, 0.85 * Math.PI);
+        g.stroke();
+        break;
+      case 2:   // Compute Abundance — rising bars
+        [-0.45, 0, 0.45].forEach(function (dx, k) {
+          var h = s * (0.30 + k * 0.28);
+          g.fillRect(dx * s - s * 0.11, s * 0.55 - h, s * 0.22, h);
+        });
+        break;
+      case 3:   // Closed Models — padlock, shut
+        g.strokeRect(-s * 0.55, -s * 0.02, s * 1.10, s * 0.80);
+        g.beginPath();
+        g.arc(0, -s * 0.18, s * 0.34, Math.PI, TAU);
+        g.stroke();
+        break;
+      case 4:   // Accelerationism — double chevron
+        g.beginPath();
+        g.moveTo(-s * 0.55, s * 0.34); g.lineTo(0, -s * 0.30); g.lineTo(s * 0.55, s * 0.34);
+        g.moveTo(-s * 0.55, -s * 0.10); g.lineTo(0, -s * 0.74); g.lineTo(s * 0.55, -s * 0.10);
+        g.stroke();
+        break;
+      case 5:   // Compute Caps — ceiling with a capped arrow
+        g.beginPath();
+        g.moveTo(-s * 0.62, -s * 0.52); g.lineTo(s * 0.62, -s * 0.52);
+        g.stroke();
+        g.beginPath();
+        g.moveTo(0, s * 0.55); g.lineTo(0, -s * 0.22);
+        g.moveTo(-s * 0.24, -s * 0.02); g.lineTo(0, -s * 0.30); g.lineTo(s * 0.24, -s * 0.02);
+        g.stroke();
+        break;
+      case 6:   // Open Research — open book
+        g.beginPath();
+        g.moveTo(0, s * 0.44);
+        g.lineTo(0, -s * 0.36);
+        g.moveTo(0, -s * 0.36);
+        g.bezierCurveTo(-s * 0.34, -s * 0.52, -s * 0.58, -s * 0.40, -s * 0.64, -s * 0.30);
+        g.lineTo(-s * 0.64, s * 0.36);
+        g.bezierCurveTo(-s * 0.42, s * 0.26, -s * 0.20, s * 0.28, 0, s * 0.44);
+        g.moveTo(0, -s * 0.36);
+        g.bezierCurveTo(s * 0.34, -s * 0.52, s * 0.58, -s * 0.40, s * 0.64, -s * 0.30);
+        g.lineTo(s * 0.64, s * 0.36);
+        g.bezierCurveTo(s * 0.42, s * 0.26, s * 0.20, s * 0.28, 0, s * 0.44);
+        g.stroke();
+        break;
+      case 7:   // Policy Delay — hourglass
+        g.beginPath();
+        g.moveTo(-s * 0.42, -s * 0.52); g.lineTo(s * 0.42, -s * 0.52);
+        g.lineTo(-s * 0.42, s * 0.52); g.lineTo(s * 0.42, s * 0.52);
+        g.closePath();
+        g.stroke();
+        g.beginPath();
+        g.moveTo(-s * 0.26, s * 0.36); g.lineTo(0, s * 0.02); g.lineTo(s * 0.26, s * 0.36);
+        g.fill();
+        break;
+      case 8:   // Interoperability — linked rings
+        g.beginPath();
+        g.arc(-s * 0.26, 0, s * 0.36, 0, TAU);
+        g.stroke();
+        g.beginPath();
+        g.arc(s * 0.26, 0, s * 0.36, 0, TAU);
+        g.stroke();
+        break;
+      case 9:   // Frontier Control — barred gate
+        [-0.42, 0, 0.42].forEach(function (dx) {
+          g.beginPath();
+          g.moveTo(dx * s, -s * 0.50);
+          g.lineTo(dx * s, s * 0.50);
+          g.stroke();
+        });
+        g.beginPath();
+        g.moveTo(-s * 0.62, s * 0.06); g.lineTo(s * 0.62, s * 0.06);
+        g.stroke();
+        break;
+      case 10:  // Regulatory Capture — hook closing on a box
+        g.strokeRect(-s * 0.16, -s * 0.06, s * 0.62, s * 0.58);
+        g.beginPath();
+        g.moveTo(-s * 0.60, -s * 0.56);
+        g.lineTo(-s * 0.60, -s * 0.10);
+        g.arc(-s * 0.40, -s * 0.10, s * 0.20, Math.PI, 0);
+        g.lineTo(-s * 0.20, s * 0.10);
+        g.stroke();
+        break;
+      default:  // Public Benchmarks — ruler
+        g.strokeRect(-s * 0.62, -s * 0.20, s * 1.24, s * 0.40);
+        [-0.34, -0.02, 0.30].forEach(function (dx) {
+          g.beginPath();
+          g.moveTo(dx * s, -s * 0.20);
+          g.lineTo(dx * s, s * 0.02);
+          g.stroke();
+        });
+        break;
+    }
+    g.restore();
+  }
+  function boardFaceCanvas(S, target) {
+    var c = target || canvas2d(S, S), g = c.getContext('2d');
+    var C = S / 2, Rp = C;
+
+    g.clearRect(0, 0, S, S);
+    faceUsesPortrait = false;
+
+    /* The target is a manufactured policy board, not a face. Cold obsidian
+     * base with a faint instrument grid, so the only thing with features on
+     * this disc is the twelve policy positions themselves. */
+    var base = g.createRadialGradient(C, C * 0.86, S * 0.04, C, C, Rp);
+    base.addColorStop(0, '#0b141b');
+    base.addColorStop(0.55, '#070d13');
+    base.addColorStop(1, '#03060a');
+    g.fillStyle = base;
+    g.fillRect(0, 0, S, S);
+
+    g.strokeStyle = 'rgba(120,200,230,0.055)';
+    g.lineWidth = 1;
+    for (var gx = 0; gx <= S; gx += S / 64) {
+      g.beginPath(); g.moveTo(gx, 0); g.lineTo(gx, S); g.stroke();
+      g.beginPath(); g.moveTo(0, gx); g.lineTo(S, gx); g.stroke();
+    }
 
     /* red threat-light raking across the frame */
     var rake = g.createLinearGradient(0, 0, S, S * 0.62);
@@ -596,7 +609,72 @@ window.DelayDarioLounge = (function () {
       g.stroke();
     }
 
-    /* --- policy ring labels ------------------------------------------ */
+    /* --- policy symbols, one per wedge -------------------------------
+     * Drawn radially so every glyph reads outward from the centre, the way a
+     * printed board's icon ring does. */
+    WEDGES.forEach(function (wd, si) {
+      var sa = angleOfWedge(si);
+      var sflip = Math.sin(sa) < 0;
+      g.save();
+      g.translate(C, C);
+      g.rotate(sa - Math.PI / 2 + (sflip ? Math.PI : 0));
+      drawPolicySymbol(g, si, (sflip ? -1 : 1) * 0.40 * Rp, 0, S * 0.035,
+        wd.sign > 0 ? 'rgba(168,246,255,0.98)' : 'rgba(255,140,156,0.98)');
+      g.restore();
+    });
+
+    /* --- policy ring labels ------------------------------------------
+     * Name and value share one plate in the outer band, so every scoring zone
+     * stays identifiable over the photographic portrait without parking a
+     * number on the face.
+     *
+     * The plate has to live inside its own 30° wedge. A label wider than the
+     * chord at that radius bleeds across the dividers or gets sliced by the
+     * board's rim, which is exactly what happened to INTEROPERABILITY and
+     * PUBLIC BENCHMARKS. Names wrap at spaces; a word that still cannot fit is
+     * set smaller, and the few long ones ride slightly outboard where the arc
+     * is wider. Nothing is ever hyphenated or clipped. */
+    var NAME_FAMILY = '"Helvetica Neue", Arial, sans-serif';
+    var MONO_FAMILY = 'ui-monospace, "SF Mono", Menlo, monospace';
+    var NAME_R = 0.788;        // plate centre as a fraction of the board radius
+    var NAME_R_LONG = 0.826;   // long names sit where the wedge is widest
+    var MIN_FONT = S * 0.0148;
+
+    /* usable straight width inside a 30° wedge at a given radius, with the
+     * plate's own padding already reserved so the backing box cannot bleed
+     * across a divider either */
+    function chordAt(frac) {
+      return 2 * (frac * Rp) * Math.sin(STEP / 2) * 0.90 - S * 0.036;
+    }
+
+    function measureName(text, px) {
+      g.font = 'bold ' + px + 'px ' + NAME_FAMILY;
+      return g.measureText(text).width;
+    }
+
+    /* Wrap at spaces only. Hyphenating a policy name ("REGULATOR-Y") is worse
+     * than setting it smaller, so the type is reduced until the longest single
+     * word fits its own wedge and the rest wraps normally. */
+    function layoutLabel(name, px, limit) {
+      var words = name.toUpperCase().split(/\s+/);
+      var lines = [], line = '';
+      words.forEach(function (word) {
+        var next = line ? line + ' ' + word : word;
+        if (line && measureName(next, px) > limit) { lines.push(line); line = word; }
+        else line = next;
+      });
+      if (line) lines.push(line);
+      return lines;
+    }
+
+    function longestWord(name, px) {
+      var w = 0;
+      name.toUpperCase().split(/\s+/).forEach(function (word) {
+        w = Math.max(w, measureName(word, px));
+      });
+      return w;
+    }
+
     WEDGES.forEach(function (wd, li) {
       var a = angleOfWedge(li);
       var flip = Math.sin(a) < 0;
@@ -606,27 +684,58 @@ window.DelayDarioLounge = (function () {
       g.textAlign = 'center';
       g.textBaseline = 'middle';
 
-      var words = wd.name.toUpperCase().split(' ');
-      var lines = [], line = '';
-      words.forEach(function (word) {
-        if ((line + ' ' + word).trim().length > 11 && line) { lines.push(line); line = word; }
-        else line = (line ? line + ' ' : '') + word;
-      });
-      if (line) lines.push(line);
+      var rFrac = NAME_R;
+      var limit = chordAt(rFrac);
+      var baseFont = Math.round(S * 0.0268);
+      var nameFont = baseFont;
 
-      var nameR = (flip ? -1 : 1) * 0.788 * Rp;
-      g.fillStyle = wd.sign > 0 ? 'rgba(206,246,255,0.97)' : 'rgba(255,198,206,0.97)';
-      g.font = 'bold ' + Math.round(S * 0.0245) + 'px "Helvetica Neue", Arial, sans-serif';
+      // the longest single word decides the size: shrink until it fits the wedge
+      var longest = longestWord(wd.name, nameFont);
+      if (longest > limit) {
+        rFrac = NAME_R_LONG;
+        limit = chordAt(rFrac);
+        nameFont = Math.max(Math.round(MIN_FONT),
+          Math.min(baseFont, Math.floor(baseFont * limit / longest)));
+      }
+      var lines = layoutLabel(wd.name, nameFont, limit);
+
+      // a wrapped line can still overflow; give it one measured trim
+      var widest = 0;
+      lines.forEach(function (ln) { widest = Math.max(widest, measureName(ln, nameFont)); });
+      if (widest > limit) {
+        nameFont = Math.max(Math.round(MIN_FONT),
+          Math.min(nameFont, Math.floor(nameFont * limit / widest)));
+        lines = layoutLabel(wd.name, nameFont, limit);
+      }
+
+      var nameR = (flip ? -1 : 1) * rFrac * Rp;
+      var lineH = nameFont * 1.24;
+      var valFont = Math.round(S * 0.030);
+      var value = (wd.sign > 0 ? '+' : '') + wd.value;
+
+      g.font = 'bold ' + valFont + 'px ' + MONO_FAMILY;
+      var plateW = g.measureText(value).width;
+      lines.forEach(function (ln) { plateW = Math.max(plateW, measureName(ln, nameFont)); });
+
+      var rows = lines.length + 1;
+      var plateH = lineH * rows;
+      var padY = S * 0.008;
+      g.shadowBlur = 0;
+      g.fillStyle = 'rgba(3,8,13,0.58)';
+      g.fillRect(nameR - plateW / 2 - S * 0.009, -plateH / 2 - padY,
+        plateW + S * 0.018, plateH + padY * 2);
+
       g.shadowColor = 'rgba(0,0,0,0.95)';
       g.shadowBlur = 14;
+      g.font = 'bold ' + nameFont + 'px ' + NAME_FAMILY;
+      g.fillStyle = wd.sign > 0 ? 'rgba(206,246,255,0.97)' : 'rgba(255,198,206,0.97)';
       lines.forEach(function (ln, j) {
-        g.fillText(ln, nameR, (j - (lines.length - 1) / 2) * S * 0.0285);
+        g.fillText(ln, nameR, (j - rows / 2 + 0.5) * lineH);
       });
 
-      var valR = (flip ? -1 : 1) * 0.352 * Rp;
-      g.fillStyle = wd.sign > 0 ? 'rgba(150,240,255,0.96)' : 'rgba(255,120,138,0.96)';
-      g.font = 'bold ' + Math.round(S * 0.030) + 'px ui-monospace, "SF Mono", Menlo, monospace';
-      g.fillText((wd.sign > 0 ? '+' : '') + wd.value, valR, 0);
+      g.font = 'bold ' + valFont + 'px ' + MONO_FAMILY;
+      g.fillStyle = wd.sign > 0 ? 'rgba(150,240,255,0.97)' : 'rgba(255,120,138,0.97)';
+      g.fillText(value, nameR, (rows / 2 - 0.5) * lineH);
       g.shadowBlur = 0;
       g.restore();
     });
@@ -651,6 +760,30 @@ window.DelayDarioLounge = (function () {
       g.restore();
     });
     g.restore();
+
+    /* --- landed-dart markers -----------------------------------------
+     * Painted into the face texture, so every throw leaves a persistent,
+     * unmissable stamp on the policy target it hit. */
+    for (var mi = 0; mi < boardMarkers.length; mi++) {
+      var mk = boardMarkers[mi];
+      var mx = C + (mk.dx / R) * C;
+      var my = C - (mk.dy / R) * C;
+      var ring = S * 0.030;
+      g.save();
+      g.translate(mx, my);
+      g.shadowColor = 'rgba(0,0,0,0.95)';
+      g.shadowBlur = S * 0.014;
+      g.strokeStyle = mk.sign > 0 ? 'rgba(210,250,255,0.98)' : 'rgba(255,200,208,0.98)';
+      g.lineWidth = S * 0.0062;
+      g.beginPath(); g.arc(0, 0, ring, 0, TAU); g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,0.62)';
+      g.lineWidth = S * 0.0022;
+      g.beginPath(); g.arc(0, 0, ring * 1.55, 0, TAU); g.stroke();
+      g.shadowBlur = 0;
+      g.fillStyle = mk.sign > 0 ? 'rgba(99,226,255,1)' : 'rgba(255,53,70,1)';
+      g.beginPath(); g.arc(0, 0, S * 0.011, 0, TAU); g.fill();
+      g.restore();
+    }
 
     return c;
   }
@@ -889,6 +1022,31 @@ window.DelayDarioLounge = (function () {
     return c;
   }
 
+  /* Calypso's nameplate: the advisory feed's ident strip. */
+  function calypsoPlateCanvas() {
+    var W = 512, H = 128;
+    var c = canvas2d(W, H), g = c.getContext('2d');
+    g.fillStyle = '#05090d';
+    g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(99,226,255,0.16)';
+    g.fillRect(0, 0, W, 3);
+    g.fillStyle = 'rgba(99,226,255,0.10)';
+    g.fillRect(0, H - 3, W, 3);
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.fillStyle = 'rgba(232,250,255,0.97)';
+    g.font = 'bold 46px "Helvetica Neue", Arial, sans-serif';
+    g.fillText('CALYPSO', 22, 46);
+    g.fillStyle = 'rgba(255,90,110,0.95)';
+    g.font = 'bold 22px ui-monospace, "SF Mono", Menlo, monospace';
+    g.fillText('PADDOCK ADVISOR', 24, 92);
+    g.fillStyle = 'rgba(150,240,255,0.9)';
+    g.fillRect(W - 54, 40, 30, 4);
+    g.fillRect(W - 54, 52, 30, 4);
+    g.fillRect(W - 54, 64, 18, 4);
+    return c;
+  }
+
   /* ------------------------------------------------------------------ *
    * Scene assembly
    * ------------------------------------------------------------------ */
@@ -897,7 +1055,9 @@ window.DelayDarioLounge = (function () {
     var reduce = !!opts.reducedMotion;
 
     var scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x030507);
+    /* The approved environment photograph is the stage backdrop (CSS). The
+     * canvas renders only the interactive furniture, so it stays transparent. */
+    scene.background = null;
     scene.fog = new THREE.FogExp2(0x04070a, 0.055);
 
     var camera = new THREE.PerspectiveCamera(41, 1.6, 0.05, 60);
@@ -915,7 +1075,7 @@ window.DelayDarioLounge = (function () {
     /* ---- camera rig -------------------------------------------------- */
     var SHOT = {
       wide: { pos: new THREE.Vector3(1.02, 1.48, 2.86), target: new THREE.Vector3(-0.42, 1.52, 0.28), fov: 52 },
-      aim: { pos: new THREE.Vector3(0, 1.66, 2.60), target: new THREE.Vector3(0, CENTER_Y, 0), fov: 45 }
+      aim: { pos: new THREE.Vector3(0, 1.662, 1.95), target: new THREE.Vector3(0, CENTER_Y, 0), fov: 45 }
     };
     var view = 1;
     var camTarget = new THREE.Vector3().copy(SHOT.aim.target);
@@ -1120,7 +1280,12 @@ window.DelayDarioLounge = (function () {
     substrate.rotation.x = Math.PI / 2;
     boardGroup.add(substrate);
 
-    var faceTex = tex(THREE, boardFaceCanvas(2048), { aniso: 16 });
+    var faceCv = boardFaceCanvas(2048);
+    var faceTex = tex(THREE, faceCv, { aniso: 16 });
+    loadPortrait(function () {
+      boardFaceCanvas(2048, faceCv);
+      faceTex.needsUpdate = true;
+    });
 
     // backlight halo behind the target
     var halo = noShadow(new THREE.Mesh(new THREE.PlaneGeometry(1.55, 1.55),
@@ -1229,7 +1394,7 @@ window.DelayDarioLounge = (function () {
       emissive: 0x1d5568, emissiveIntensity: 0.9
     });
     var TIP_LEN = 0.026;
-    var DART_SCALE = 1.32;
+    var DART_SCALE = 2.35;
 
     function makeDart(alt) {
       var outer = new THREE.Group();
@@ -1280,11 +1445,31 @@ window.DelayDarioLounge = (function () {
     function spawnDart(dx, dy, rollSeed) {
       var d = makeDart(live.length % 2 === 1);
       if (rollSeed !== undefined) d.children[0].rotation.y = rollSeed;
-      d.position.set(dx, CENTER_Y + dy, FACE_Z + TIP_LEN * DART_SCALE);
-      d.userData.hit = { dx: dx, dy: dy };
-      dartsGroup.add(d);
-      live.push(d);
-      return d;
+      /* The aimed camera looks straight down the throw line, so a dart left
+       * square to the board foreshortens to nothing. Hang it off a pivot that
+       * droops the tail the way a landed dart actually sits. The pivot owns the
+       * position, so the dart keeps its own orientation. */
+      var pivot = new THREE.Group();
+      pivot.add(d);
+      pivot.position.set(dx, CENTER_Y + dy, FACE_Z + TIP_LEN * DART_SCALE);
+      pivot.rotation.set(0.62 + (live.length % 3) * 0.08, 0, live.length % 2 ? 0.18 : -0.16);
+      pivot.userData.hit = { dx: dx, dy: dy };
+      dartsGroup.add(pivot);
+      live.push(pivot);
+      var ev = evaluate(dx, dy);
+      markHit(dx, dy, ev && ev.value ? (ev.value > 0 ? 1 : -1) : 0);
+      return pivot;
+    }
+
+    /* Repaint the board with every landed dart stamped into it. */
+    function repaintFace() {
+      boardFaceCanvas(2048, faceCv);
+      faceTex.needsUpdate = true;
+    }
+
+    function markHit(dx, dy, sign) {
+      boardMarkers.push({ dx: dx, dy: dy, sign: sign });
+      repaintFace();
     }
 
     function clearDarts() {
@@ -1293,6 +1478,8 @@ window.DelayDarioLounge = (function () {
         d.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
       });
       live.length = 0;
+      boardMarkers.length = 0;
+      repaintFace();
     }
 
     function dartCount() { return live.length; }
@@ -1326,6 +1513,9 @@ window.DelayDarioLounge = (function () {
       if (!w || !h) return;
       renderer.setSize(w, h, false);
       aspect = w / h;
+      /* a portrait crop would show a sliver of the award plate at the frame
+       * edge; the title screen and social card carry the branding instead */
+      brandGroup.visible = aspect >= 1.05;
       camera.aspect = aspect;
       camera.fov = fovFor(curFov, aspect) * 180 / Math.PI;
       camera.updateProjectionMatrix();
@@ -1371,6 +1561,7 @@ window.DelayDarioLounge = (function () {
           rackLights[j].visible = ((((t * 0.0014) | 0) + j) % 4) !== 0;
         }
       }
+      calypsoTick(t);
       renderer.render(scene, camera);
     }
 
@@ -1387,6 +1578,156 @@ window.DelayDarioLounge = (function () {
       renderer.dispose();
     }
 
+    /* ---- approved environment is the backdrop ------------------------
+     * The room built above is the procedural fallback that made the stage
+     * read as a black rectangle. The stage now composites the approved
+     * photograph, so park the shell and keep only the interactive props. */
+    var shell = new THREE.Group();
+    root.children.slice().forEach(function (child) {
+      if (child === boardGroup || child === halo || child === dartsGroup || child.isLight) return;
+      shell.add(child);
+    });
+    shell.visible = false;
+    root.add(shell);
+
+    /* ---- the award branding plate ------------------------------------
+     * The portrait still sells the tournament; it just is not a thing you
+     * throw at. It hangs on the monolith margin opposite Calypso, where no
+     * dart can reach it. */
+    var BRAND = 0.54;
+    var brandGroup = new THREE.Group();
+    brandGroup.position.set(0.756, CENTER_Y, 0.311);
+    root.add(brandGroup);
+    brandGroup.add(mesh(new THREE.BoxGeometry(BRAND + 0.05, BRAND + 0.05, 0.020), M.obsidian, 0, 0, 0));
+    brandGroup.add(noShadow(mesh(new THREE.BoxGeometry(0.006, BRAND - 0.02, 0.006),
+      new THREE.MeshBasicMaterial({ color: 0x9c1a25, toneMapped: false }),
+      -BRAND / 2 - 0.012, 0, 0.013)));
+
+    var brandCv = brandingCanvas(1024);
+    var brandTex = tex(THREE, brandCv, { aniso: 16 });
+    var brandPlate = noShadow(new THREE.Mesh(new THREE.PlaneGeometry(BRAND, BRAND),
+      new THREE.MeshStandardMaterial({
+        map: brandTex, emissive: 0xffffff, emissiveMap: brandTex, emissiveIntensity: 0.10,
+        roughness: 0.44, metalness: 0.22, envMapIntensity: 0.8
+      })));
+    brandPlate.position.set(0, 0, 0.014);
+    brandGroup.add(brandPlate);
+    loadPortrait(function () {
+      brandingCanvas(1024, brandCv);
+      brandTex.needsUpdate = true;
+    });
+
+    /* ---- Calypso: the chief equine advisor ---------------------------
+     * A control-room video monitor beside the target, showing the one
+     * photograph we generated of Calypso. It is a feed, not a prop you throw
+     * at: it hangs on the monolith margin, ends 0.58 m from centre while the
+     * scoring disc reaches 0.47 m, and every word she "says" is also lettered
+     * in the HUD so it stays readable when the camera crops the room.
+     * ------------------------------------------------------------------ */
+    var calypso = new THREE.Group();
+    calypso.position.set(-0.79, CENTER_Y + 0.015, 0.318);
+    calypso.rotation.y = 0.18;
+    root.add(calypso);
+
+    var calypsoLight = new THREE.PointLight(0xbfe9ff, 1.4, 1.25, 2);
+    calypsoLight.position.set(-0.66, 1.94, 0.82);
+    root.add(calypsoLight);
+
+    var MON_W = 0.42, MON_H = 0.30, SCR_W = 0.386, SCR_H = 0.276;
+    var screenMat = new THREE.MeshBasicMaterial({ toneMapped: false });
+
+    calypso.add(noShadow(mesh(new THREE.BoxGeometry(MON_W, MON_H, 0.024), M.obsidian, 0, 0, 0)));
+    calypso.add(noShadow(mesh(new THREE.BoxGeometry(MON_W + 0.014, 0.009, 0.027), M.steel, 0, MON_H / 2 + 0.004, 0.001)));
+    calypso.add(noShadow(mesh(new THREE.BoxGeometry(MON_W + 0.014, 0.009, 0.027), M.steel, 0, -MON_H / 2 - 0.004, 0.001)));
+    [-1, 1].forEach(function (s) {
+      calypso.add(noShadow(mesh(new THREE.BoxGeometry(0.006, 0.34, 0.030), M.panelDark, s * (MON_W / 2 + 0.006), 0, 0.002)));
+    });
+
+    var screen = noShadow(new THREE.Mesh(new THREE.PlaneGeometry(SCR_W, SCR_H), screenMat));
+    screen.position.set(0, 0, 0.0132);
+    calypso.add(screen);
+
+    /* the blinking tally lamp, and a bracket so it reads as mounted kit */
+    var liveLamp = noShadow(mesh(new THREE.CircleGeometry(0.0058, 12),
+      new THREE.MeshBasicMaterial({ color: 0xff3044, toneMapped: false }),
+      -SCR_W / 2 + 0.026, SCR_H / 2 - 0.028, 0.0136));
+    calypso.add(liveLamp);
+
+    var calypsoCaption = 'CONSULTING CALYPSO…';
+    var calypsoCv = calypsoFeedCanvas(null, calypsoCaption, 1);
+    var calypsoTex = tex(THREE, calypsoCv, { aniso: 8 });
+    screenMat.map = calypsoTex;
+
+    function repaintCalypso() {
+      calypsoFeedCanvas(calypsoImg, calypsoCaption, 1, calypsoCv);
+      calypsoTex.needsUpdate = true;
+    }
+
+    function setCalypsoCaption(text) {
+      if (text === calypsoCaption) return;
+      calypsoCaption = text;
+      repaintCalypso();
+    }
+
+    loadCalypso(repaintCalypso);
+
+    var calypsoSpeakUntil = 0;
+    function calypsoSpeak() { calypsoSpeakUntil = performance.now() + 2400; }
+
+    function calypsoTick(t) {
+      if (reduce) { liveLamp.visible = true; return; }
+      var speaking = t < calypsoSpeakUntil;
+      liveLamp.visible = speaking ? true : ((((t * 0.0012) | 0) % 2) === 0);
+    }
+    var calypsoBox = new THREE.Box3();
+    var calypsoCorner = new THREE.Vector3();
+
+    /* World-space bounds of the bust: the test suite asserts these stay clear
+     * of the scoring cylinder rather than trusting a comment. */
+    function calypsoBounds() {
+      calypso.updateWorldMatrix(true, true);
+      calypsoBox.setFromObject(calypso);
+      return {
+        min: { x: calypsoBox.min.x, y: calypsoBox.min.y, z: calypsoBox.min.z },
+        max: { x: calypsoBox.max.x, y: calypsoBox.max.y, z: calypsoBox.max.z }
+      };
+    }
+
+    function calypsoScreenRect() {
+      calypso.updateWorldMatrix(true, true);
+      calypsoBox.setFromObject(calypso);
+      var el = renderer.domElement;
+      var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (var xi = 0; xi < 2; xi++) {
+        for (var yi = 0; yi < 2; yi++) {
+          for (var zi = 0; zi < 2; zi++) {
+            calypsoCorner.set(xi ? calypsoBox.max.x : calypsoBox.min.x,
+              yi ? calypsoBox.max.y : calypsoBox.min.y,
+              zi ? calypsoBox.max.z : calypsoBox.min.z).project(camera);
+            var px = (calypsoCorner.x + 1) * 0.5 * el.clientWidth;
+            var py = (1 - calypsoCorner.y) * 0.5 * el.clientHeight;
+            if (px < minX) minX = px;
+            if (px > maxX) maxX = px;
+            if (py < minY) minY = py;
+            if (py > maxY) maxY = py;
+          }
+        }
+      }
+      return { left: minX, top: minY, right: maxX, bottom: maxY };
+    }
+
+    /* The playable disc on screen, for obstruction tests. */
+    function boardScreenCircle() {
+      var c = project(0, 0);
+      var edge = project(R * 1.075, 0);
+      var edgeV = project(0, R * 1.075);
+      return {
+        cx: c.x, cy: c.y,
+        r: Math.max(Math.abs(edge.x - c.x), Math.abs(edgeV.y - c.y)),
+        worldR: R * 1.075
+      };
+    }
+
     return {
       THREE: THREE,
       Model: Model,
@@ -1396,7 +1737,19 @@ window.DelayDarioLounge = (function () {
       spawnDart: spawnDart, clearDarts: clearDarts, dartCount: dartCount,
       dartTipZ: FACE_Z + TIP_LEN * DART_SCALE,
       highlightWedge: highlightWedge, dispose: dispose,
-      shot: SHOT, getView: function () { return view; }
+      shot: SHOT, getView: function () { return view; },
+      boardFaceUsesPortrait: function () { return faceUsesPortrait; },
+      brandingBounds: function () {
+        var b = new THREE.Box3().setFromObject(brandPlate);
+        return { min: { x: b.min.x, y: b.min.y, z: b.min.z }, max: { x: b.max.x, y: b.max.y, z: b.max.z } };
+      },
+      calypso: calypso,
+      calypsoSpeak: calypsoSpeak,
+      setCalypsoCaption: setCalypsoCaption,
+      calypsoCaption: function () { return calypsoCaption; },
+      calypsoBounds: calypsoBounds,
+      calypsoScreenRect: calypsoScreenRect,
+      boardScreenCircle: boardScreenCircle
     };
   }
 

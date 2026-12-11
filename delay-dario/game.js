@@ -25,56 +25,71 @@
       brief: 'Six delegations, one target, no communiqué yet. Every throw becomes a negotiating position.' }
   ];
 
-  /* Every line below is written parody. None of it is attributed to, or a
-   * quotation from, any real person. The target is a caricature and a policy
-   * scoreboard, not a person to be hurt. */
+  /* Every line below is written parody, delivered by Calypso, the paddock
+   * advisor: a fictional horse in a headset who has watched this race before.
+   * None of it is attributed to, or a quotation from, any real person. The
+   * target is a caricature and a policy scoreboard, not a person to be hurt. */
   var COMM = {
-    open: '“Board is live. The target is a policy position wearing a face. Throw accordingly.”',
+    open: '“Calypso here, chief equine advisor. Twelve policy positions, twelve symbols, no faces on the board. Throw at the argument.”',
     intro: [
-      '“Round one. The keynote. Warm room, forgiving board, and a slide nobody will read.”',
-      '“Round two. The hearing. The room has been reframed as oversight and the framing is load-bearing.”',
-      '“Round three. The summit. Six delegations, one target, and a draft communiqué with holes in it.”'
+      '“Round one, the keynote. Warm room, forgiving board, and a slide deck nobody will read. Mind the barn door.”',
+      '“Round two, the hearing. The reticle drifts because the room keeps reframing the question.”',
+      '“Round three, the summit. Six delegations, one target, and a communiqué with the nouns taken out.”'
     ],
     roundWin: [
-      '“Objective met. Somewhere a policy team is being promoted for a document they did not write.”',
-      '“You cleared the hearing. The questions will be submitted in writing, which is where things go to die.”',
-      '“Summit closed. The communiqué is deliberately vague, which everyone agrees is a win.”'
+      '“Objective met. Somebody in the back row is being promoted for a document they did not read.”',
+      '“You cleared the hearing. Questions will be submitted in writing, which is where questions go to graze.”',
+      '“Summit closed. The text is deliberately vague, which every delegation is calling a win.”'
     ],
     roundLoss: [
-      '“Objective missed. History will record this as a fireside chat with unusually good lighting.”',
-      '“Short of the goal. Oversight has been extended; the extension is the point.”',
+      '“Short of the goal. History will file this as a fireside chat with unusually good lighting.”',
+      '“Missed the objective. Oversight has been extended, and the extension is the actual policy.”',
       '“Objective missed. The summit ends with a commitment to convene again, later, somewhere warmer.”'
     ],
-    good: [
-      '“Clean. That is what it looks like when a policy position survives contact with a scoreboard.”',
-      '“Straight through the open lane. Somewhere an economist felt a disturbance.”',
-      '“That one goes on a slide. The slide has already been written; the throw was retrofitted.”',
-      '“Textbook. Suspiciously textbook. Somebody should check who wrote the textbook.”'
-    ],
-    great: [
-      '“Treble. The gatekeeping bloc just lost a quarter it was counting on.”',
-      '“Triple ring without a compliance review. The review will be commissioned retroactively.”',
-      '“That is what regulatory arbitrage looks like when it is wearing a blazer.”'
-    ],
-    bad: [
-      '“Into the red. Somebody just discovered a reason to slow down, and the reason is structural.”',
-      '“Oh no. That is a licensing regime and it is now load-bearing infrastructure.”',
-      '“Capture. The room applauds, which is the part that should worry you.”',
-      '“That throw just filed a comment opposing itself.”'
-    ],
-    bull: '“Dead centre. Man of the Year, right between the eyes, no injury, all metaphor.”',
-    outer: '“Frontier Pass. Politically safe, which is the only kind of safe anyone here recognises.”',
-    miss: [
-      '“Off target. The wall is now a stakeholder in the process.”',
-      '“Wide. The monolith has been consulted and declined to comment.”',
-      '“Missed everything. That is going straight into the executive summary.”'
-    ],
     final: {
-      ace: '“Tournament closed. The frontier is open and the safety section is two paragraphs of adjectives.”',
+      ace: '“Photo finish and you took it. The frontier is open and the safety annex is two adjectives and a promise to reconvene.”',
       open: '“Strong card. Oversight will schedule a follow-up and forget to publish the minutes.”',
-      meeting: '“The committee wants another meeting. It always wants another meeting.”',
-      delay: '“Motion to delay, indefinitely. Seconded by everyone whose bonus depends on the delay.”'
+      meeting: '“The committee wants another meeting. It always wants another meeting, and the hay is getting cold.”',
+      delay: '“Motion to delay, indefinitely. Seconded by everyone whose bonus depends on the delay. I have seen this race.”'
     }
+  };
+
+  /* Calypso's advisory system. Every line is fictional satire written for this
+   * artifact; none of it is a quotation, and the real reporting only tells us
+   * that Amodei talks decisions through with his horse. The comedy is in the
+   * pause: the panel says CONSULTING CALYPSO…, the horse answers a beat later
+   * with a recording of an actual horse, and then the absurd policy line lands. */
+  var CONSULTING = 'CONSULTING CALYPSO…';
+  var ADVICE = {
+    /* she approves of the gatekeeping throws and disapproves of the open ones */
+    neg: [
+      'NEIGH MEANS NO.',
+      'Compute allocation denied. More oats required.',
+      'Regulatory approval requires two carrots.',
+      'The horse has spoken.',
+      'Open weights suspended pending stable approval.'
+    ],
+    pos: [
+      'Equine alignment review pending.',
+      'Trained on hay. Aligned with carrots.',
+      'Governed by Stable Diffusion.',
+      'This throw has been escalated to the paddock.',
+      'Benchmark withheld: the carrots were not blinded.'
+    ],
+    streak: [
+      'NEIGH MEANS NO.',
+      'Artificial General Equine Intelligence achieved.',
+      'Three clean throws. The stable is now a frontier lab.'
+    ],
+    finalUp: [
+      'Artificial General Equine Intelligence achieved.',
+      'The horse has spoken. Ship it.'
+    ],
+    finalDown: [
+      'Equine alignment review pending.',
+      'Compute allocation denied. More oats required.',
+      'The horse has spoken, and the horse said no.'
+    ]
   };
 
   function $(id) { return document.getElementById(id); }
@@ -84,6 +99,39 @@
   var Audio = (function () {
     var ctx = null, master = null, noise = null, rainSrc = null;
     var on = true;
+    /* Bounded record of what was actually played. The page is silent-by-default
+     * in test harnesses, so this is how sound behaviour is asserted: a sound
+     * that is muted must leave no trace here. */
+    var events = [];
+    function mark(name) {
+      events.push(name);
+      if (events.length > 64) events.shift();
+    }
+
+    /* Authentic horse recordings, CC0 (see delay-dario/audio/CREDITS.json).
+     * Media elements rather than decoded buffers: fetch() is blocked on
+     * file:// pages, and this game is expected to run from one. */
+    var SAMPLE_SRC = {
+      whinny: 'delay-dario/audio/calypso-whinny.mp3',
+      snort: 'delay-dario/audio/calypso-snort.mp3',
+      neigh: 'delay-dario/audio/calypso-neigh.mp3',
+      round: 'delay-dario/audio/calypso-round.mp3',
+      finalUp: 'delay-dario/audio/calypso-final-up.mp3',
+      finalDown: 'delay-dario/audio/calypso-final-down.mp3'
+    };
+    var samples = {};
+    var lastCue = null, lastCueAt = -1e9, lastPlayback = null;
+
+    function initSamples() {
+      Object.keys(SAMPLE_SRC).forEach(function (key) {
+        if (samples[key]) return;
+        var el = document.createElement('audio');
+        el.src = SAMPLE_SRC[key];
+        el.preload = 'auto';
+        el.volume = 0.5;
+        samples[key] = el;
+      });
+    }
 
     function buildNoise() {
       var len = Math.floor(ctx.sampleRate);
@@ -103,6 +151,7 @@
         master.gain.value = 0.9;
         master.connect(ctx.destination);
         noise = buildNoise();
+        initSamples();
       } catch (e) { ctx = null; }
       return ctx;
     }
@@ -120,18 +169,18 @@
       o.start(t); o.stop(t + decay + 0.02);
     }
 
-    function burst(peak, decay, type, freq, q, sweepTo) {
+    function burst(peak, decay, type, freq, q, sweepTo, delay) {
       if (!on || !ensure()) return;
       var src = ctx.createBufferSource();
       src.buffer = noise;
       var f = ctx.createBiquadFilter();
       f.type = type || 'bandpass';
-      f.frequency.setValueAtTime(freq, ctx.currentTime);
-      if (sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo, ctx.currentTime + decay);
+      f.frequency.setValueAtTime(freq, ctx.currentTime + (delay || 0));
+      if (sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo, ctx.currentTime + (delay || 0) + decay);
       f.Q.value = q || 1;
       var g = ctx.createGain();
       src.connect(f); f.connect(g); g.connect(master);
-      var t = ctx.currentTime;
+      var t = ctx.currentTime + (delay || 0);
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(peak, t + 0.005);
       g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
@@ -161,9 +210,10 @@
       stopRain: function () {
         if (rainSrc) { try { rainSrc.stop(); } catch (e) {} rainSrc = null; }
       },
-      whoosh: function () { burst(0.09, 0.20, 'bandpass', 420, 1.1, 2400); },
+      whoosh: function () { if (!on) return; mark('whoosh'); burst(0.09, 0.20, 'bandpass', 420, 1.1, 2400); },
       thunk: function (hard) {
         if (!on || !ensure()) return;
+        mark('thunk');
         var o = ctx.createOscillator(), g = ctx.createGain();
         o.type = 'sine';
         o.frequency.setValueAtTime(180, ctx.currentTime);
@@ -176,11 +226,65 @@
         o.start(); o.stop(t + 0.24);
         burst(0.05, 0.09, 'lowpass', 900, 0.8);
       },
-      tink: function () { tone(2640, 0.05, 0.10, 'triangle'); tone(3960, 0.03, 0.07, 'sine', 0.01); },
-      chordUp: function () { [523.25, 659.25, 783.99].forEach(function (f, i) { tone(f, 0.075, 0.30, 'triangle', i * 0.055); }); },
-      chordDown: function () { [392.0, 311.13, 246.94].forEach(function (f, i) { tone(f, 0.07, 0.32, 'triangle', i * 0.07); }); },
-      fanfare: function () { [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) { tone(f, 0.08, 0.45, 'triangle', i * 0.11); }); },
-      ui: function () { tone(660, 0.04, 0.07, 'square'); }
+      tink: function () {
+        if (!on) return;
+        mark('tink');
+        tone(2640, 0.05, 0.10, 'triangle'); tone(3960, 0.03, 0.07, 'sine', 0.01);
+      },
+      chordUp: function () {
+        if (!on) return;
+        mark('chordUp');
+        [523.25, 659.25, 783.99].forEach(function (f, i) { tone(f, 0.075, 0.30, 'triangle', i * 0.055); });
+      },
+      chordDown: function () {
+        if (!on) return;
+        mark('chordDown');
+        [392.0, 311.13, 246.94].forEach(function (f, i) { tone(f, 0.07, 0.32, 'triangle', i * 0.07); });
+      },
+      fanfare: function () {
+        if (!on) return;
+        mark('fanfare');
+        [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) { tone(f, 0.08, 0.45, 'triangle', i * 0.11); });
+      },
+      ui: function () { if (!on) return; mark('ui'); tone(660, 0.04, 0.07, 'square'); },
+
+      /* Calypso: authentic CC0 horse recordings, gated by the same toggle as
+       * everything else. One cue at a time, a 1.2s guard against the same cue
+       * repeating, and a few percent of playback-rate drift so a repeated
+       * whinny never sounds looped. */
+      horse: function (cue) {
+        if (!on) return null;
+        initSamples();
+        var el = samples[cue];
+        if (!el) return null;
+        var now = performance.now();
+        if (lastCue === cue && now - lastCueAt < 1200) return null;
+        Object.keys(samples).forEach(function (k) {
+          if (k !== cue) { try { samples[k].pause(); } catch (e) {} }
+        });
+        try { el.pause(); el.currentTime = 0; } catch (e) {}
+        el.playbackRate = Math.min(1.06, Math.max(0.94, 1 + (Math.random() * 0.08 - 0.04)));
+        el.volume = 0.5;
+        mark('horse:' + cue);
+        lastCue = cue;
+        lastCueAt = now;
+        lastPlayback = { cue: cue, at: now };
+        var p = el.play();
+        if (p && p.catch) p.catch(function () { lastPlayback = { cue: cue, at: now, blocked: true }; });
+        return cue;
+      },
+      sampleState: function (cue) {
+        var el = samples[cue];
+        if (!el) return null;
+        return {
+          readyState: el.readyState, duration: el.duration || 0, paused: el.paused,
+          currentTime: el.currentTime || 0, volume: el.volume, src: el.currentSrc || el.src
+        };
+      },
+      lastPlayback: function () { return lastPlayback; },
+      events: function () { return events.slice(); },
+      clearEvents: function () { events.length = 0; },
+      contextState: function () { return ctx ? ctx.state : 'none'; }
     };
   })();
 
@@ -219,7 +323,11 @@
     chargeStart: 0,
     sound: prefs.sound,
     best: prefs.best,
-    lastResult: null
+    lastResult: null,
+    calypsoLine: '',
+    calypsoSpeaks: 0,
+    consulting: false,
+    posStreak: 0
   };
 
   var lounge = null, renderer = null;
@@ -243,7 +351,7 @@
     var stage = $('stage');
     if (!T) { fail('The local Three.js engine did not load', 'The scorecard, throw button and keyboard controls still work.'); return; }
     try {
-      renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     } catch (e) {
       fail('WebGL is unavailable in this browser', 'Enable hardware acceleration, or play with the throw button and keyboard.');
       return;
@@ -390,9 +498,63 @@
     var el = $('status');
     if (el) el.textContent = text;
   }
+  /* ---------------- Calypso's advisory timing ------------------------- */
+  var calypsoTimers = [];
+  var adviceBags = {};
+
+  function calypsoCancel() {
+    calypsoTimers.forEach(function (id) { window.clearTimeout(id); });
+    calypsoTimers = [];
+    S.consulting = false;
+  }
+
+  function calypsoLater(fn, ms) {
+    var id = window.setTimeout(function () {
+      calypsoTimers = calypsoTimers.filter(function (x) { return x !== id; });
+      fn();
+    }, ms);
+    calypsoTimers.push(id);
+    return id;
+  }
+
+  /* Shuffle bag, so a line never repeats until the pool is exhausted. */
+  function nextAdvice(kind) {
+    var pool = ADVICE[kind] || ADVICE.pos;
+    var bag = adviceBags[kind];
+    if (!bag || !bag.length) {
+      bag = pool.slice();
+      for (var i = bag.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var tmp = bag[i]; bag[i] = bag[j]; bag[j] = tmp;
+      }
+      adviceBags[kind] = bag;
+    }
+    return bag.pop();
+  }
+
+  /* The comedic beat: ask, pause, then let the horse answer. */
+  function consultCalypso(kind, cue) {
+    calypsoCancel();
+    S.consulting = true;
+    setCommentary(CONSULTING);
+    calypsoLater(function () {
+      S.consulting = false;
+      setCommentary(nextAdvice(kind));
+      Audio.horse(cue);
+    }, 620);
+  }
+
   function setCommentary(text) {
     var el = $('commentary');
     if (el) el.textContent = text;
+    /* Calypso talks whenever the panel changes: the bust nods and its meter
+     * runs, so the advice is visibly hers and not a floating caption. */
+    S.calypsoLine = text;
+    S.calypsoSpeaks++;
+    if (lounge) {
+      try { lounge.setCalypsoCaption(text); } catch (e) {}
+      try { lounge.calypsoSpeak(); } catch (e) {}
+    }
   }
   function announce(text) {
     var el = $('status');
@@ -400,8 +562,6 @@
   }
 
   /* ---------------- scoring ------------------------------------------- */
-  function pick(arr) { return arr[S.throwNo % arr.length]; }
-
   function computeHit(power, exact, t) {
     var r = ROUNDS[S.round] || ROUNDS[0];
     if (exact) return { x: S.aim.x, y: S.aim.y };
@@ -430,15 +590,6 @@
     el.style.top = p.y + 'px';
     wrap.appendChild(el);
     window.setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 1400);
-  }
-
-  function commentaryFor(res) {
-    if (!res.inBoard) return pick(COMM.miss);
-    if (res.band === 'bull') return COMM.bull;
-    if (res.band === 'outer bull') return COMM.outer;
-    if (res.value > 0 && res.multiplier === 3) return pick(COMM.great);
-    if (res.value > 0) return pick(COMM.good);
-    return pick(COMM.bad);
   }
 
   function appendLog(res, round, dartNo) {
@@ -472,16 +623,23 @@
     var dartNo = DARTS_PER_ROUND - S.dartsLeft;
     appendLog(res, S.round, dartNo);
     floater(res, hit);
-    setCommentary(commentaryFor(res));
 
-    if (res.inBoard && res.multiplier === 3) Audio.chordUp();
-    else if (res.value > 0) Audio.chordUp();
-    else if (res.value < 0) Audio.chordDown();
+    /* Scoring feedback stays musical; the horse reaction is layered on top of
+     * it, inverted on purpose: she likes the gatekeeping throws. */
+    if (res.value < 0) Audio.chordDown();
+    else if (res.inBoard) Audio.chordUp();
+
+    var positive = res.inBoard && res.value > 0;
+    S.posStreak = positive ? S.posStreak + 1 : 0;
+    var kind = positive ? 'pos' : 'neg';
+    var cue = positive ? 'snort' : 'whinny';
+    if (positive && S.posStreak >= 3) { kind = 'streak'; cue = 'neigh'; S.posStreak = 0; }
+    consultCalypso(kind, cue);
 
     var msg = res.inBoard
-      ? res.text + ' · ' + (res.value > 0 ? '+' : '') + res.value + ' influence.'
-      : 'Off target · 0 influence.';
-    announce(msg + ' Round ' + (S.round + 1) + ', ' + res.text + '.');
+      ? (res.value > 0 ? '+' : '') + res.value + ' influence · ' + res.text
+      : 'Off target · 0 influence';
+    announce('Round ' + (S.round + 1) + ', dart ' + dartNo + ': ' + msg + '.');
 
     if (S.dartsLeft <= 0) endRound();
     else S.phase = 'play';
@@ -597,6 +755,7 @@
   }
 
   function beginRound(i) {
+    calypsoCancel();
     S.round = i;
     S.dartsLeft = DARTS_PER_ROUND;
     S.roundScore = 0;
@@ -640,9 +799,14 @@
     S.influence += bonus;
     S.bonus += bonus;
     S.bonusEarned[S.round] = bonus;
-    setCommentary(met ? COMM.roundWin[S.round] : COMM.roundLoss[S.round]);
-
     if (S.round >= ROUNDS.length - 1) { finish(); return; }
+
+    /* the round card lands first, then the last throw's advice, then the horse
+     * reacts to the round — so nothing cuts the final dart's punchline off */
+    calypsoLater(function () {
+      Audio.horse('round');
+      setCommentary(met ? COMM.roundWin[S.round] : COMM.roundLoss[S.round]);
+    }, 1500);
 
     S.phase = 'between';
     flight = null;
@@ -671,8 +835,11 @@
     var newBest = total > S.best;
     if (newBest) { S.best = total; savePrefs(); }
 
-    setCommentary(line);
     Audio.fanfare();
+    calypsoLater(function () {
+      Audio.horse(total >= 420 ? 'finalUp' : 'finalDown');
+      setCommentary(line);
+    }, 1500);
     if (lounge) viewTween = { from: 1, to: 0, start: performance.now(), dur: reduceMotion ? 1 : 1200 };
 
     setOverlay(
@@ -701,6 +868,7 @@
   }
 
   function backToTitle() {
+    calypsoCancel();
     S.phase = 'title';
     flight = null;
     viewTween = null;
@@ -892,6 +1060,9 @@
     S.throwNo++;
     S.phase = 'flight';
     var res = M.evaluate(x, y);
+    /* Stick a real dart in the board. Without this the button and the
+     * deterministic harness scored throws that left no visible trace. */
+    if (lounge) lounge.spawnDart(x, y);
     landing(res, { x: x, y: y });
     return res;
   }
@@ -914,7 +1085,10 @@
       hasWebGL: !!lounge,
       dartsOnBoard: lounge ? lounge.dartCount() : 0,
       aim: { x: S.aim.x, y: S.aim.y },
-      lastResult: S.lastResult
+      lastResult: S.lastResult,
+      calypsoLine: S.calypsoLine,
+      calypsoSpeaks: S.calypsoSpeaks,
+      consulting: S.consulting
     };
   }
 
@@ -943,6 +1117,34 @@
       backToTitle: backToTitle,
       setSound: function (v) { if (S.sound !== !!v) toggleSound(); return S.sound; },
       audioRunning: function () { return Audio.isOn(); },
+      /* Sound is asserted through this log rather than by listening: a muted
+       * sound must leave the log empty. */
+      audio: {
+        events: function () { return Audio.events(); },
+        lastPlayback: function () { return Audio.lastPlayback(); },
+        sampleState: function (cue) { return Audio.sampleState(cue); },
+        clear: function () { Audio.clearEvents(); },
+        on: function () { return Audio.isOn(); },
+        context: function () { return Audio.contextState(); }
+      },
+      calypso: {
+        present: function () { return !!(lounge && lounge.calypso); },
+        caption: function () { return S.calypsoLine; },
+        boardFaceUsesPortrait: function () { return lounge ? lounge.boardFaceUsesPortrait() : null; },
+        brandingBounds: function () { return lounge ? lounge.brandingBounds() : null; },
+        consulting: function () { return S.consulting; },
+        streak: function () { return S.posStreak; },
+        pending: function () { return calypsoTimers.length; },
+        cue: function () { var p = Audio.lastPlayback(); return p ? p.cue : null; },
+        monitorCaption: function () {
+          return lounge && lounge.calypsoCaption ? lounge.calypsoCaption() : null;
+        },
+        line: function () { return S.calypsoLine; },
+        speaks: function () { return S.calypsoSpeaks; },
+        bounds: function () { return lounge ? lounge.calypsoBounds() : null; },
+        screenRect: function () { return lounge ? lounge.calypsoScreenRect() : null; },
+        boardCircle: function () { return lounge ? lounge.boardScreenCircle() : null; }
+      },
       openNotes: openNotes
     };
   }
