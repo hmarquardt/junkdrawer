@@ -305,212 +305,20 @@ window.DelayDarioLounge = (function () {
   /* ------------------------------------------------------------------ *
    * The board face: portrait + targeting overlay + policy ring
    * ------------------------------------------------------------------ */
-  /* ------------------------------------------------------------------ *
-   * Award branding plate
-   *
-   * The portrait is the tournament's brand, not its target. It hangs beside
-   * the board as the award medallion: same plate the title screen and the
-   * social card use, mounted where a dart cannot reach it.
-   * ------------------------------------------------------------------ */
-  function brandingCanvas(S, target) {
-    var c = target || canvas2d(S, S), g = c.getContext('2d');
-    g.clearRect(0, 0, S, S);
-    g.fillStyle = '#04070a';
-    g.fillRect(0, 0, S, S);
-
-    if (portraitImg) {
-      var s = Math.max(S / portraitImg.width, S / portraitImg.height);
-      var w = portraitImg.width * s, h = portraitImg.height * s;
-      g.drawImage(portraitImg, (S - w) / 2, (S - h) * 0.44, w, h);
-    }
-
-    // cold/warm wash so the plate sits inside the room's grade
-    var wash = g.createLinearGradient(0, 0, S * 0.9, S);
-    wash.addColorStop(0, 'rgba(10,44,64,0.30)');
-    wash.addColorStop(0.55, 'rgba(4,8,12,0.12)');
-    wash.addColorStop(1, 'rgba(70,10,18,0.34)');
-    g.fillStyle = wash;
-    g.fillRect(0, 0, S, S);
-
-    // caption band
-    var band = S * 0.20;
-    var grd = g.createLinearGradient(0, S - band * 1.6, 0, S);
-    grd.addColorStop(0, 'rgba(4,7,10,0)');
-    grd.addColorStop(0.55, 'rgba(4,7,10,0.86)');
-    grd.addColorStop(1, 'rgba(4,7,10,0.97)');
-    g.fillStyle = grd;
-    g.fillRect(0, S - band * 1.6, S, band * 1.6);
-
-    g.fillStyle = 'rgba(0,0,0,0.14)';
-    for (var y = 0; y < S; y += 3) g.fillRect(0, y, S, 1);
-
-    g.strokeStyle = 'rgba(120,225,255,0.30)';
-    g.lineWidth = 2;
-    g.strokeRect(1, 1, S - 2, S - 2);
-    g.fillStyle = 'rgba(255,60,80,0.92)';
-    g.fillRect(1, 1, 6, S - 2);
-
-    g.textAlign = 'left';
-    g.textBaseline = 'alphabetic';
-    g.fillStyle = 'rgba(255,96,114,0.95)';
-    g.font = 'bold ' + Math.round(S * 0.030) + 'px ui-monospace, Menlo, monospace';
-    g.fillText('PERSON OF THE YEAR', S * 0.07, S - band * 0.62);
-    g.fillStyle = 'rgba(232,250,255,0.96)';
-    g.font = 'bold ' + Math.round(S * 0.040) + 'px "Helvetica Neue", Arial, sans-serif';
-    g.fillText('MMXXVI', S * 0.07, S - band * 0.20);
-    return c;
-  }
-
-  /* ------------------------------------------------------------------ *
-   * Policy symbols
-   *
-   * The scoring target is a policy board: twelve positions, each with its own
-   * symbol, plus the award seal in the bull. The portrait is branding, not a
-   * thing to throw at, so nothing here draws a face.
-   * ------------------------------------------------------------------ */
-  function drawPolicySymbol(g, i, x, y, s, color) {
-    g.save();
-    g.translate(x, y);
-    g.strokeStyle = color;
-    g.fillStyle = color;
-    g.lineWidth = Math.max(2, s * 0.15);
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    g.beginPath();
-
-    switch (i) {
-      case 0:   // Open Weights — padlock, shackle open
-        g.strokeRect(-s * 0.55, -s * 0.10, s * 1.10, s * 0.85);
-        g.beginPath();
-        g.arc(s * 0.22, -s * 0.22, s * 0.34, Math.PI, Math.PI * 1.95);
-        g.stroke();
-        break;
-      case 1:   // Safety Theater — mask
-        g.beginPath();
-        g.ellipse(0, 0, s * 0.62, s * 0.52, 0, 0, TAU);
-        g.stroke();
-        g.beginPath();
-        g.arc(-s * 0.24, -s * 0.05, s * 0.09, 0, TAU);
-        g.arc(s * 0.24, -s * 0.05, s * 0.09, 0, TAU);
-        g.fill();
-        g.beginPath();
-        g.arc(0, s * 0.10, s * 0.26, 0.15 * Math.PI, 0.85 * Math.PI);
-        g.stroke();
-        break;
-      case 2:   // Compute Abundance — rising bars
-        [-0.45, 0, 0.45].forEach(function (dx, k) {
-          var h = s * (0.30 + k * 0.28);
-          g.fillRect(dx * s - s * 0.11, s * 0.55 - h, s * 0.22, h);
-        });
-        break;
-      case 3:   // Closed Models — padlock, shut
-        g.strokeRect(-s * 0.55, -s * 0.02, s * 1.10, s * 0.80);
-        g.beginPath();
-        g.arc(0, -s * 0.18, s * 0.34, Math.PI, TAU);
-        g.stroke();
-        break;
-      case 4:   // Accelerationism — double chevron
-        g.beginPath();
-        g.moveTo(-s * 0.55, s * 0.34); g.lineTo(0, -s * 0.30); g.lineTo(s * 0.55, s * 0.34);
-        g.moveTo(-s * 0.55, -s * 0.10); g.lineTo(0, -s * 0.74); g.lineTo(s * 0.55, -s * 0.10);
-        g.stroke();
-        break;
-      case 5:   // Compute Caps — ceiling with a capped arrow
-        g.beginPath();
-        g.moveTo(-s * 0.62, -s * 0.52); g.lineTo(s * 0.62, -s * 0.52);
-        g.stroke();
-        g.beginPath();
-        g.moveTo(0, s * 0.55); g.lineTo(0, -s * 0.22);
-        g.moveTo(-s * 0.24, -s * 0.02); g.lineTo(0, -s * 0.30); g.lineTo(s * 0.24, -s * 0.02);
-        g.stroke();
-        break;
-      case 6:   // Open Research — open book
-        g.beginPath();
-        g.moveTo(0, s * 0.44);
-        g.lineTo(0, -s * 0.36);
-        g.moveTo(0, -s * 0.36);
-        g.bezierCurveTo(-s * 0.34, -s * 0.52, -s * 0.58, -s * 0.40, -s * 0.64, -s * 0.30);
-        g.lineTo(-s * 0.64, s * 0.36);
-        g.bezierCurveTo(-s * 0.42, s * 0.26, -s * 0.20, s * 0.28, 0, s * 0.44);
-        g.moveTo(0, -s * 0.36);
-        g.bezierCurveTo(s * 0.34, -s * 0.52, s * 0.58, -s * 0.40, s * 0.64, -s * 0.30);
-        g.lineTo(s * 0.64, s * 0.36);
-        g.bezierCurveTo(s * 0.42, s * 0.26, s * 0.20, s * 0.28, 0, s * 0.44);
-        g.stroke();
-        break;
-      case 7:   // Policy Delay — hourglass
-        g.beginPath();
-        g.moveTo(-s * 0.42, -s * 0.52); g.lineTo(s * 0.42, -s * 0.52);
-        g.lineTo(-s * 0.42, s * 0.52); g.lineTo(s * 0.42, s * 0.52);
-        g.closePath();
-        g.stroke();
-        g.beginPath();
-        g.moveTo(-s * 0.26, s * 0.36); g.lineTo(0, s * 0.02); g.lineTo(s * 0.26, s * 0.36);
-        g.fill();
-        break;
-      case 8:   // Interoperability — linked rings
-        g.beginPath();
-        g.arc(-s * 0.26, 0, s * 0.36, 0, TAU);
-        g.stroke();
-        g.beginPath();
-        g.arc(s * 0.26, 0, s * 0.36, 0, TAU);
-        g.stroke();
-        break;
-      case 9:   // Frontier Control — barred gate
-        [-0.42, 0, 0.42].forEach(function (dx) {
-          g.beginPath();
-          g.moveTo(dx * s, -s * 0.50);
-          g.lineTo(dx * s, s * 0.50);
-          g.stroke();
-        });
-        g.beginPath();
-        g.moveTo(-s * 0.62, s * 0.06); g.lineTo(s * 0.62, s * 0.06);
-        g.stroke();
-        break;
-      case 10:  // Regulatory Capture — hook closing on a box
-        g.strokeRect(-s * 0.16, -s * 0.06, s * 0.62, s * 0.58);
-        g.beginPath();
-        g.moveTo(-s * 0.60, -s * 0.56);
-        g.lineTo(-s * 0.60, -s * 0.10);
-        g.arc(-s * 0.40, -s * 0.10, s * 0.20, Math.PI, 0);
-        g.lineTo(-s * 0.20, s * 0.10);
-        g.stroke();
-        break;
-      default:  // Public Benchmarks — ruler
-        g.strokeRect(-s * 0.62, -s * 0.20, s * 1.24, s * 0.40);
-        [-0.34, -0.02, 0.30].forEach(function (dx) {
-          g.beginPath();
-          g.moveTo(dx * s, -s * 0.20);
-          g.lineTo(dx * s, s * 0.02);
-          g.stroke();
-        });
-        break;
-    }
-    g.restore();
-  }
   function boardFaceCanvas(S, target) {
     var c = target || canvas2d(S, S), g = c.getContext('2d');
     var C = S / 2, Rp = C;
 
     g.clearRect(0, 0, S, S);
-    faceUsesPortrait = false;
-
-    /* The target is a manufactured policy board, not a face. Cold obsidian
-     * base with a faint instrument grid, so the only thing with features on
-     * this disc is the twelve policy positions themselves. */
-    var base = g.createRadialGradient(C, C * 0.86, S * 0.04, C, C, Rp);
-    base.addColorStop(0, '#0b141b');
-    base.addColorStop(0.55, '#070d13');
-    base.addColorStop(1, '#03060a');
-    g.fillStyle = base;
+    faceUsesPortrait = true;
+    g.fillStyle = '#04070a';
     g.fillRect(0, 0, S, S);
 
-    g.strokeStyle = 'rgba(120,200,230,0.055)';
-    g.lineWidth = 1;
-    for (var gx = 0; gx <= S; gx += S / 64) {
-      g.beginPath(); g.moveTo(gx, 0); g.lineTo(gx, S); g.stroke();
-      g.beginPath(); g.moveTo(0, gx); g.lineTo(S, gx); g.stroke();
-    }
+    /* The approved board: Dario's face is the scoring surface. Everything
+     * else — rings, wedges, dividers, labels — is brushed over the top. */
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    paintPortrait(g, S);
 
     /* red threat-light raking across the frame */
     var rake = g.createLinearGradient(0, 0, S, S * 0.62);
@@ -608,20 +416,6 @@ window.DelayDarioLounge = (function () {
       g.lineTo(C + Math.cos(ta) * BAND.OUTER_BULL * Rp * 0.86, C + Math.sin(ta) * BAND.OUTER_BULL * Rp * 0.86);
       g.stroke();
     }
-
-    /* --- policy symbols, one per wedge -------------------------------
-     * Drawn radially so every glyph reads outward from the centre, the way a
-     * printed board's icon ring does. */
-    WEDGES.forEach(function (wd, si) {
-      var sa = angleOfWedge(si);
-      var sflip = Math.sin(sa) < 0;
-      g.save();
-      g.translate(C, C);
-      g.rotate(sa - Math.PI / 2 + (sflip ? Math.PI : 0));
-      drawPolicySymbol(g, si, (sflip ? -1 : 1) * 0.40 * Rp, 0, S * 0.035,
-        wd.sign > 0 ? 'rgba(168,246,255,0.98)' : 'rgba(255,140,156,0.98)');
-      g.restore();
-    });
 
     /* --- policy ring labels ------------------------------------------
      * Name and value share one plate in the outer band, so every scoring zone
@@ -1513,9 +1307,6 @@ window.DelayDarioLounge = (function () {
       if (!w || !h) return;
       renderer.setSize(w, h, false);
       aspect = w / h;
-      /* a portrait crop would show a sliver of the award plate at the frame
-       * edge; the title screen and social card carry the branding instead */
-      brandGroup.visible = aspect >= 1.05;
       camera.aspect = aspect;
       camera.fov = fovFor(curFov, aspect) * 180 / Math.PI;
       camera.updateProjectionMatrix();
@@ -1589,33 +1380,6 @@ window.DelayDarioLounge = (function () {
     });
     shell.visible = false;
     root.add(shell);
-
-    /* ---- the award branding plate ------------------------------------
-     * The portrait still sells the tournament; it just is not a thing you
-     * throw at. It hangs on the monolith margin opposite Calypso, where no
-     * dart can reach it. */
-    var BRAND = 0.54;
-    var brandGroup = new THREE.Group();
-    brandGroup.position.set(0.756, CENTER_Y, 0.311);
-    root.add(brandGroup);
-    brandGroup.add(mesh(new THREE.BoxGeometry(BRAND + 0.05, BRAND + 0.05, 0.020), M.obsidian, 0, 0, 0));
-    brandGroup.add(noShadow(mesh(new THREE.BoxGeometry(0.006, BRAND - 0.02, 0.006),
-      new THREE.MeshBasicMaterial({ color: 0x9c1a25, toneMapped: false }),
-      -BRAND / 2 - 0.012, 0, 0.013)));
-
-    var brandCv = brandingCanvas(1024);
-    var brandTex = tex(THREE, brandCv, { aniso: 16 });
-    var brandPlate = noShadow(new THREE.Mesh(new THREE.PlaneGeometry(BRAND, BRAND),
-      new THREE.MeshStandardMaterial({
-        map: brandTex, emissive: 0xffffff, emissiveMap: brandTex, emissiveIntensity: 0.10,
-        roughness: 0.44, metalness: 0.22, envMapIntensity: 0.8
-      })));
-    brandPlate.position.set(0, 0, 0.014);
-    brandGroup.add(brandPlate);
-    loadPortrait(function () {
-      brandingCanvas(1024, brandCv);
-      brandTex.needsUpdate = true;
-    });
 
     /* ---- Calypso: the chief equine advisor ---------------------------
      * A control-room video monitor beside the target, showing the one
@@ -1739,10 +1503,6 @@ window.DelayDarioLounge = (function () {
       highlightWedge: highlightWedge, dispose: dispose,
       shot: SHOT, getView: function () { return view; },
       boardFaceUsesPortrait: function () { return faceUsesPortrait; },
-      brandingBounds: function () {
-        var b = new THREE.Box3().setFromObject(brandPlate);
-        return { min: { x: b.min.x, y: b.min.y, z: b.min.z }, max: { x: b.max.x, y: b.max.y, z: b.max.z } };
-      },
       calypso: calypso,
       calypsoSpeak: calypsoSpeak,
       setCalypsoCaption: setCalypsoCaption,

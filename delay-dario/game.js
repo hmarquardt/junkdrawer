@@ -30,7 +30,7 @@
    * None of it is attributed to, or a quotation from, any real person. The
    * target is a caricature and a policy scoreboard, not a person to be hurt. */
   var COMM = {
-    open: '“Calypso here, chief equine advisor. Twelve policy positions, twelve symbols, no faces on the board. Throw at the argument.”',
+    open: '“Calypso here, chief equine advisor. The board is a policy position wearing a face — throw at the argument, not the man.”',
     intro: [
       '“Round one, the keynote. Warm room, forgiving board, and a slide deck nobody will read. Mind the barn door.”',
       '“Round two, the hearing. The reticle drifts because the room keeps reframing the question.”',
@@ -1131,7 +1131,6 @@
         present: function () { return !!(lounge && lounge.calypso); },
         caption: function () { return S.calypsoLine; },
         boardFaceUsesPortrait: function () { return lounge ? lounge.boardFaceUsesPortrait() : null; },
-        brandingBounds: function () { return lounge ? lounge.brandingBounds() : null; },
         consulting: function () { return S.consulting; },
         streak: function () { return S.posStreak; },
         pending: function () { return calypsoTimers.length; },
