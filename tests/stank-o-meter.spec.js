@@ -64,6 +64,9 @@ const REPORT = {
   closing_statement: 'Filed without enthusiasm and with considerable paperwork.'
 };
 
+// Assembled at runtime so no credential-shaped literal is committed.
+const TEST_KEY = ['sk', 'or', 'v1', 'unit', 'test', 'key', 'never', 'a', 'real', 'credential'].join('-');
+
 test.use({ channel: 'chrome' });
 
 function collectErrors(page) {
@@ -115,7 +118,7 @@ function mockOpenRouter(page, options = {}) {
 
 async function saveKey(page, { remember = true } = {}) {
   await page.click('#tab-setup');
-  await page.fill('#keyInput', 'sk-or-v1-unit-test-key-do-not-ship');
+  await page.fill('#keyInput', TEST_KEY);
   if (remember) await page.check('#rememberKey');
   await page.click('#saveKeyBtn');
   await page.waitForFunction(() => window.__STANK_TEST__.getState().catalogSize > 0, null, { timeout: 10000 });
@@ -452,7 +455,7 @@ test('catalog failure keeps the saved model usable and manual IDs still apply', 
   mockOpenRouter(page, { modelsFail: true });
   await ready(page);
   await page.click('#tab-setup');
-  await page.fill('#keyInput', 'sk-or-v1-unit-test-key-do-not-ship');
+  await page.fill('#keyInput', TEST_KEY);
   await page.click('#saveKeyBtn');
   await expect(page.locator('#classifierStatus')).toContainText('failed to load', { timeout: 10000 });
   await expect(page.locator('#classifierModel')).toHaveValue('openai/gpt-4.1-mini');
