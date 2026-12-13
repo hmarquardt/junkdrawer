@@ -186,6 +186,17 @@ in `storage-manager.html` (growth/retention/re-creatable/health) — and an `APP
 entry if it uses new key or database names — so the Storage Manager can classify it. One small
 metadata object per app; no registry system.
 
+## Lightweight Development Workflow
+
+Junkdrawer is a personal experiment and utility collection, not a commercial software release train.
+Keep process proportional to the change.
+
+- Default to working on `main` for routine tools, experiments, small features, fixes, and documentation. After relevant checks, commit and push directly to `origin/main` when publication is authorized. A feature branch, pull request, draft PR, or separate merge approval is not a routine repository requirement.
+- Use a branch or worktree when it materially helps isolate concurrent agent work, substantial or risky changes, shared infrastructure or data migrations, or when the owner explicitly requests review before release. A branch does not automatically require a PR; use one when review or existing policy warrants it.
+- Match testing to the risk: focused smoke checks and page compliance for simple artifacts; targeted regression, storage, privacy, and data-integrity tests for changes that could affect existing user data or shared services. Do not add ceremonial release paperwork or unrelated checks.
+- Keep the existing Git synchronization, version/footer/catalog, storage, privacy, analytics, and applicable validation requirements. Never force-push or discard other work. Verify that authorized pushes actually reach the remote and that changed public pages are live.
+- A push to `main` publishes through GitHub Pages. Respect explicit plan-only, draft-only, or no-deploy instructions, owner publication authorization, and applicable destination-specific publishing gates. Do not use this lightweight workflow to bypass any required approval or gate.
+
 ## Git Synchronization
 
 `origin/main` is a **shared, independently changing** source of truth. Local agents are no longer the
