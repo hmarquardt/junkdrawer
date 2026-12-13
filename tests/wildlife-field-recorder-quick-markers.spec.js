@@ -420,16 +420,18 @@ test.describe('Quick Markers — Capture & Integrity', () => {
     expect(errors).toEqual([]);
   });
 
-  test('QM-CAP-06b: cached stale GPS (45s old) preserves coordinates with cached_stale provenance', async ({ page }) => {
+  test('QM-CAP-06b: movement-aware GPS rejects 45s-old unknown-speed fix and accepts 45s-old stationary fix as cached_recent', async ({ page }) => {
     const errors = collectErrors(page);
     await blockExternal(page);
     await installMockGeolocation(page, { fail: true });
     await openCapture(page);
 
     const fixedNow = Date.parse('2026-12-13T18:00:00Z');
+    // 1) 45s-old fix WITHOUT reported speed -> conservative 11.2 m/s road-cruising limit (15s) rejects it
     await page.evaluate(now => {
       const T = window.__WFR_TEST__;
       T.setQuickMarkerClockOverride(now);
+      T.setQuickMarkerDebounceMs(0);
       T.setQuickMarkerLastFix({
         latitude: 38.368,
         longitude: -87.768,
@@ -441,15 +443,43 @@ test.describe('Quick Markers — Capture & Integrity', () => {
     await page.click('#qm-grid button.qm-btn[data-qm-id="bald_eagle"]');
     await waitFor(page, async () => (await window.__WFR_TEST__.db.observations.count()) === 1);
 
-    const obs = await page.evaluate(async () => (await window.__WFR_TEST__.db.observations.toArray())[0]);
-    expect(obs.latitude).toBeCloseTo(38.368, 5);
-    expect(obs.longitude).toBeCloseTo(-87.768, 5);
-    expect(obs.gpsStatus).toBe('cached_stale');
-    expect(obs.gpsStatus).not.toBe('ok');
-    expect(obs.gpsProvenance.isCached).toBe(true);
-    expect(obs.gpsProvenance.isStale).toBe(true);
-    expect(obs.gpsProvenance.ageMs).toBe(45000);
-    expect(obs.gpsProvenance.accuracyMeters).toBe(12);
+    const rejectedObs = await page.evaluate(async () => (await window.__WFR_TEST__.db.observations.toArray())[0]);
+    expect(rejectedObs.latitude).toBeNull();
+    expect(rejectedObs.longitude).toBeNull();
+    expect(rejectedObs.gpsStatus).toBe('unavailable');
+    expect(rejectedObs.gpsProvenance.isCached).toBe(false);
+    expect(rejectedObs.gpsProvenance.isStale).toBe(true);
+    expect(rejectedObs.gpsProvenance.source).toBe('rejected_stale_or_low_quality');
+    expect(rejectedObs.weatherStatus).toBe('missing-location');
+
+    // 2) 45s-old fix WITH stationary speed: 0 (<= 1.0 m/s threshold -> 60s stationary limit) -> cached_recent
+    await page.evaluate(now => {
+      const T = window.__WFR_TEST__;
+      T.setQuickMarkerLastFix({
+        latitude: 38.368,
+        longitude: -87.768,
+        accuracyMeters: 12,
+        speed: 0,
+        timestamp: now - 45000
+      });
+    }, fixedNow);
+
+    await page.click('#qm-grid button.qm-btn[data-qm-id="vulture"]');
+    await waitFor(page, async () => (await window.__WFR_TEST__.db.observations.count()) === 2);
+
+    const stationaryObs = await page.evaluate(async () => {
+      const rows = await window.__WFR_TEST__.db.observations.toArray();
+      return rows.find(o => o.quickMarkerId === 'vulture');
+    });
+    expect(stationaryObs.latitude).toBeCloseTo(38.368, 5);
+    expect(stationaryObs.longitude).toBeCloseTo(-87.768, 5);
+    expect(stationaryObs.gpsStatus).toBe('cached_recent');
+    expect(stationaryObs.gpsStatus).not.toBe('ok');
+    expect(stationaryObs.gpsProvenance.isCached).toBe(true);
+    expect(stationaryObs.gpsProvenance.isStale).toBe(false);
+    expect(stationaryObs.gpsProvenance.ageMs).toBe(45000);
+    expect(stationaryObs.gpsProvenance.accuracyMeters).toBe(12);
+    expect(stationaryObs.gpsProvenance.movementRegime).toBe('stationary');
     expect(errors).toEqual([]);
   });
 
@@ -496,6 +526,7 @@ test.describe('Quick Markers — Capture & Integrity', () => {
     await page.fill('#cfg-auth-password', 'correct horse battery staple');
     await page.click('#cfg-sign-in');
     await expect(page.locator('#cfg-auth-signed-in')).toBeVisible();
+    await waitFor(page, async () => !!(await window.__WFR_TEST__.db.quickMarkerConfig.get('remote_cache_meta')));
 
     await reloadToCapture(page);
     await waitFor(page, () => !!window.__WFR_TEST__.getCurrentUser());

@@ -17,8 +17,8 @@
 <script src="https://cdn.jsdelivr.net/npm/dexie@4.0.11/dist/dexie.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/exifr@6.3.0/dist/full.umd.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.js"></script>
-<script src="wfr-quick-markers-catalog.js"></script>
-<script src="wfr-quick-markers-engine.js"></script>
+<script src="wfr-quick-markers-catalog.js?v=2026.12.13.2"></script>
+<script src="wfr-quick-markers-engine.js?v=2026.12.13.2"></script>
 <style>
 :root {
   --bg: #0b140f;
@@ -391,7 +391,7 @@ html[data-theme="light"] .log-line { border-bottom-color: rgba(23,35,27,0.10); }
 .qm-config-btn { flex: 0 0 auto; min-width: 44px; min-height: 44px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-light); background: var(--bg-3); color: var(--text); font-size: 0.95rem; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .qm-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .qm-grid[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.qm-btn { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 78px; min-width: 0; width: 100%; padding: 8px 6px; border: 1.5px solid #3c664d; border-top: 3px solid var(--accent); border-radius: var(--radius); background: #13261c; color: #f2fbf5; font-weight: 750; text-align: center; transition: transform 0.08s ease, background-color 0.14s ease, border-color 0.14s ease; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.qm-btn { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 78px; min-width: 0; width: 100%; padding: 8px 6px; border: 1.5px solid #3c664d; border-top: 3px solid var(--accent); border-radius: var(--radius); background: #13261c; color: #f2fbf5; font-weight: 750; text-align: center; transition: transform 0.08s ease, background-color 0.14s ease, border-color 0.14s ease; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .qm-btn[data-category="bird"] { border-top-color: #60a5fa; }
 .qm-btn[data-category="reptile"] { border-top-color: #4ade80; }
 .qm-btn[data-category="amphibian"] { border-top-color: #fbbf24; }
@@ -949,9 +949,9 @@ html[data-theme="light"] .qm-btn.qm-saved-flash .qm-btn-icon { color: #ffffff; }
 
 </main>
 
-<!-- JUNKDRAWER_DEPLOY_FOOTER version="2026.12.13.1" bump="Update this version whenever this file changes in a commit." -->
-<footer data-junkdrawer-deploy-footer data-deploy-version="2026.12.13.1" style="margin: 2rem auto 1rem; padding: 1rem; text-align: center; color: var(--text-dim); font: 0.85rem/1.4 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;">
-  &copy; 2026 Hank Marquardt · Wildlife Field Recorder · version 2026.12.13.1
+<!-- JUNKDRAWER_DEPLOY_FOOTER version="2026.12.13.2" bump="Update this version whenever this file changes in a commit." -->
+<footer data-junkdrawer-deploy-footer data-deploy-version="2026.12.13.2" style="margin: 2rem auto 1rem; padding: 1rem; text-align: center; color: var(--text-dim); font: 0.85rem/1.4 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;">
+  &copy; 2026 Hank Marquardt · Wildlife Field Recorder · version 2026.12.13.2
 </footer>
 </div>
 
@@ -959,7 +959,7 @@ html[data-theme="light"] .qm-btn.qm-saved-flash .qm-btn-icon { color: #ffffff; }
 (function() {
 'use strict';
 
-const APP_VERSION = '2026.12.13.1';
+const APP_VERSION = '2026.12.13.2';
 
 /* ========================
    DB (Dexie)
@@ -1763,6 +1763,11 @@ async function signIn() {
         ? '. Browser storage blocked remembering the session; this login may end when the tab closes.' : ''));
     logInfo('Signed in to CFLab as ' + who);
     updateQueueChip();
+    if (typeof reconcileRemoteHistoryAccount === 'function') {
+      reconcileRemoteHistoryAccount(currentRemoteHistoryAccountKey(currentUser)).then(() => {
+        if (typeof syncRemoteHistoryCache === 'function') syncRemoteHistoryCache().catch(() => {});
+      }).catch(() => {});
+    }
     return { ok: true, user: currentUser };
   } catch (e) {
     if (passwordEl) passwordEl.value = '';
@@ -1811,10 +1816,16 @@ async function signOut() {
   try { await authFetch(apiBase() + '/api/auth/logout', { method: 'POST' }); } catch(e) {}
   setSessionToken('');
   currentUser = null;
+  if (typeof clearRemoteHistoryCache === 'function') {
+    await clearRemoteHistoryCache().catch(() => {});
+  }
   showAuthState();
   setAuthStatus('warn', AUTH_STATUS_MESSAGES.signedOut);
   logInfo('Signed out of CFLab');
   updateQueueChip();
+  if (!activeOuting && typeof refreshQuickMarkers === 'function') {
+    refreshQuickMarkers({ force: true, skipSaveLastSlot: true }).catch(() => {});
+  }
 }
 async function restoreSession() {
   if (!sessionToken()) { showAuthState(); return; }
@@ -1823,11 +1834,24 @@ async function restoreSession() {
     if (!r.ok) throw await httpError(r);
     const me = await r.json();
     currentUser = me.user || null;
+    if (typeof reconcileRemoteHistoryAccount === 'function') {
+      await reconcileRemoteHistoryAccount(currentRemoteHistoryAccountKey(currentUser)).catch(() => {});
+    }
     showAuthState();
     setAuthStatus('success', 'Signed in as ' + (currentUser?.email || 'CFLab user'));
     if (typeof syncRemoteHistoryCache === 'function') syncRemoteHistoryCache().catch(() => {});
   } catch(e) {
-    if (e.status === 401) { setSessionToken(''); currentUser = null; showAuthState(); logWarn('CFLab session expired; pending captures are kept locally'); }
+    if (e.status === 401) {
+      setSessionToken('');
+      currentUser = null;
+      if (typeof clearRemoteHistoryCache === 'function') {
+        await clearRemoteHistoryCache().catch(() => {});
+      }
+      showAuthState();
+      logWarn('CFLab session expired; pending captures are kept locally');
+    } else {
+      showAuthState();
+    }
   }
 }
 let currentUser = null;
@@ -1835,6 +1859,9 @@ function handleSyncAuthError(e) {
   if (e && e.status === 401) {
     setSessionToken('');
     currentUser = null;
+    if (typeof clearRemoteHistoryCache === 'function') {
+      clearRemoteHistoryCache().catch(() => {});
+    }
     showAuthState();
     logWarn('CFLab session expired; pending captures are kept locally');
   }
@@ -2067,12 +2094,16 @@ async function persistTrackerPoint(point) {
   setGpsChipState('GPS ok', 'ok');
   renderOutingStatus();
   captureMapHandleTrackerPoint(point);
+  if (typeof recoverPendingQuickMarkerLocations === 'function') {
+    recoverPendingQuickMarkerLocations(point.outingLocalId).catch(() => {});
+  }
   return true;
 }
 function trackerPosition(position) {
   if (!activeOuting) return;
   const point = positionToOutingPoint(position, activeOuting);
   if (!point) return;
+  if (qmLastKnownFix && qmLastKnownFix !== point) qmPreviousTrackerFix = qmLastKnownFix;
   qmLastKnownFix = point;
   captureMapHandleTrackerFix(point);
   pointWriteChain = pointWriteChain.then(() => persistTrackerPoint(point)).catch(e => logWarn('Outing point save failed: ' + e.message));
@@ -2145,6 +2176,9 @@ async function stopOuting() {
   const outingId = activeOuting.localOutingId;
   if (outingWatchId != null && navigator.geolocation) navigator.geolocation.clearWatch(outingWatchId);
   outingWatchId = null; await pointWriteChain;
+  if (typeof recoverPendingQuickMarkerLocations === 'function') {
+    await recoverPendingQuickMarkerLocations(outingId).catch(() => {});
+  }
   const outing = await db.outings.get(outingId);
   if (outing && outing.status === 'active') {
     outing.status = 'completed'; outing.endedAt = Date.now(); outing.updatedAt = Date.now();
@@ -4559,11 +4593,13 @@ async function runBreadcrumbRecoveryStage(localId) {
  *  Enrichment stages must never re-put a snapshot held across an await:
  *  the user may have saved edits while a network call was in flight. */
 async function mutateObservation(localId, mutator) {
+  if (typeof isQuickMarkerTombstoned === 'function' && isQuickMarkerTombstoned(localId)) return null;
   let cur = null;
   let result = null;
   // One IndexedDB transaction prevents a stale enrichment snapshot from
   // overwriting a Review/user save that completed while the mutation yielded.
   await db.transaction('rw', db.observations, async () => {
+    if (typeof isQuickMarkerTombstoned === 'function' && isQuickMarkerTombstoned(localId)) return;
     cur = await db.observations.get(localId);
     if (!cur) return;
     result = mutator(cur) || cur;
@@ -6174,7 +6210,7 @@ function renderReview() {
     if (o.category) chips.push(`<span class="chip">${o.category}</span>`);
     if (o.needsHumanReview) chips.push(`<span class="chip danger">needs review</span>`);
     const gps = o.latitude != null
-      ? `${o.latitude.toFixed(4)}, ${o.longitude.toFixed(4)}${o.gpsStatus === 'cached_stale' ? ' (cached)' : ''}`
+      ? `${o.latitude.toFixed(4)}, ${o.longitude.toFixed(4)}${o.gpsStatus === 'cached_recent' || o.gpsStatus === 'cached_stale' ? ' (cached)' : o.gpsStatus === 'interpolated' ? ' (interpolated)' : ''}`
       : 'no GPS';
     const trip = o.tripLocalId ? (reviewTripTitles.get(o.tripLocalId) || `trip ${o.tripLocalId.replace(/^trip-/, '').slice(0, 8)}`) : 'no trip';
     const photos = (o.photoLocalIds || []).length;
@@ -6455,6 +6491,15 @@ async function loadMapTab() {
 
 $('map-trip-select').addEventListener('change', refreshMap);
 
+function isObservationLocationTrustworthy(obs) {
+  if (QM_ENGINE && typeof QM_ENGINE.hasTrustworthyLocation === 'function') {
+    return QM_ENGINE.hasTrustworthyLocation(obs);
+  }
+  return !!(obs && obs.latitude != null && obs.longitude != null &&
+    !['cached_stale', 'unavailable', 'error', 'unsupported'].includes(obs.gpsStatus) &&
+    !(obs.gpsProvenance && (obs.gpsProvenance.isStale === true || obs.gpsProvenance.quality === 'unavailable' || obs.gpsProvenance.quality === 'low')));
+}
+
 async function refreshMap() {
   if (!map) return;
   // clear
@@ -6470,8 +6515,8 @@ async function refreshMap() {
   } else {
     obsList = await db.observations.toArray();
   }
-  const gpsObs = obsList.filter(o => o.latitude != null && o.longitude != null).sort((a,b) => a.createdAt - b.createdAt);
-  const missing = obsList.filter(o => o.latitude == null || o.longitude == null);
+  const gpsObs = obsList.filter(isObservationLocationTrustworthy).sort((a,b) => a.createdAt - b.createdAt);
+  const missing = obsList.filter(o => !isObservationLocationTrustworthy(o));
 
   const catColors = { reptile:'#4caf50', amphibian:'#ff9800', bird:'#2196f3', mammal:'#9c27b0', fish:'#00bcd4', insect:'#cddc39', arachnid:'#795548', plant:'#8bc34a', fungus:'#795548', weather:'#607d8b', habitat:'#009688', unknown:'#9e9e9e', other:'#9e9e9e' };
 
@@ -6536,7 +6581,7 @@ async function exportGeoJSON(tripId) {
     const trip = await db.trips.get(tripId);
     obsList = trip ? await db.observations.where('localId').anyOf(trip.observationLocalIds).toArray() : [];
   } else { obsList = await db.observations.toArray(); }
-  const gpsObs = obsList.filter(o => o.latitude != null && o.longitude != null).sort((a,b) => a.createdAt - b.createdAt);
+  const gpsObs = obsList.filter(isObservationLocationTrustworthy).sort((a,b) => a.createdAt - b.createdAt);
   const features = [];
   if (gpsObs.length > 1) {
     features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: gpsObs.map(o => [o.longitude, o.latitude]) }, properties: { type: 'route', tripLocalId: tripId || 'all', observationCount: gpsObs.length } });
@@ -6553,7 +6598,7 @@ async function exportGPX(tripId) {
     const trip = await db.trips.get(tripId);
     obsList = trip ? await db.observations.where('localId').anyOf(trip.observationLocalIds).toArray() : [];
   } else { obsList = await db.observations.toArray(); }
-  const gpsObs = obsList.filter(o => o.latitude != null && o.longitude != null).sort((a,b) => a.createdAt - b.createdAt);
+  const gpsObs = obsList.filter(isObservationLocationTrustworthy).sort((a,b) => a.createdAt - b.createdAt);
   let gpx = '<?xml version="1.0" encoding="UTF-8"?><gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>';
   for (const o of gpsObs) {
     gpx += `<trkpt lat="${o.latitude}" lon="${o.longitude}"><time>${new Date(o.createdAt).toISOString()}</time></trkpt>`;
@@ -6850,7 +6895,7 @@ async function captureMapRefreshSightings() {
   }
   if (token !== captureMapRefreshToken || !captureMap) return;
   captureMapSightingData = list
-    .filter(o => o.latitude != null && o.longitude != null)
+    .filter(isObservationLocationTrustworthy)
     .sort((a, b) => a.createdAt - b.createdAt);
   drawCaptureSightings();
 }
@@ -6897,11 +6942,12 @@ function captureMapHandleTrackerPoint(point) {
 }
 function captureMapHandleObservation(obs) {
   if (!obs || !obs.localId) return;
+  if (typeof isQuickMarkerTombstoned === 'function' && isQuickMarkerTombstoned(obs.localId, obs.backendObservationId)) return;
   captureMapSessionObs.set(obs.localId, true);
   if (!captureMapActive()) return;
   if (!captureMapScopeOutingId && obs.outingLocalId) captureMapScopeOutingId = obs.outingLocalId;
   captureMapRefreshSightings();
-  if (!captureMapLastFix && obs.latitude != null && obs.longitude != null) {
+  if (!captureMapLastFix && isObservationLocationTrustworthy(obs)) {
     captureMapSetFix({ latitude: obs.latitude, longitude: obs.longitude, accuracyMeters: obs.accuracyMeters, heading: obs.heading, timestamp: obs.createdAt });
   }
 }
@@ -6979,10 +7025,18 @@ captureMapSetEnabled(captureMapPreference(), { persist: false });
 async function submitObservation(obs) {
   if (!sessionToken()) { const err = new Error('Not signed in to CFLab'); logWarn(err.message); throw err; }
   if (!settings.apiBase) { const err = new Error('No API base'); logWarn(err.message); throw err; }
+  if (typeof isQuickMarkerTombstoned === 'function' && isQuickMarkerTombstoned(obs.localId, obs.backendObservationId)) {
+    logInfo('Skipped submission for undone/deleted observation ' + obs.localId);
+    return { skipped: 'tombstoned' };
+  }
   // Repair recoverable weather BEFORE submitting while online; a backfill
   // failure must not block an otherwise-ready submission.
   try { await repairObservationWeatherBeforeSubmit(obs); }
   catch (e) { logWarn('Pre-submit weather repair error: ' + e.message); }
+  if (typeof isQuickMarkerTombstoned === 'function' && (isQuickMarkerTombstoned(obs.localId, obs.backendObservationId) || !(await db.observations.get(obs.localId)))) {
+    logInfo('Aborted submission after weather repair for deleted observation ' + obs.localId);
+    return { skipped: 'tombstoned' };
+  }
   // Avoid duplicates
   if (obs.backendObservationId) {
     // Update instead
@@ -7028,13 +7082,28 @@ async function submitObservation(obs) {
   if (obs.identificationSource) payload.identificationSource = obs.identificationSource;
   if (obs.identificationProvenance) payload.identificationProvenance = obs.identificationProvenance;
   if (obs.gpsProvenance) payload.gpsProvenance = obs.gpsProvenance;
+  if (typeof qmInFlightSubmissions !== 'undefined') qmInFlightSubmissions.add(obs.localId);
   try {
     const url = recordsUrl(settings.observationsResource);
     const remoteId = obs.remoteCreateId || (obs.remoteCreateId = uuid());
     const r = await fetch(url, { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ data: payload, id: remoteId }) });
     if (!r.ok) throw await httpError(r);
     const data = await r.json();
-    obs.backendObservationId = data.id || data.data?.id || null;
+    const createdBackendId = data.id || data.data?.id || null;
+    const stillExists = await db.observations.get(obs.localId);
+    if ((typeof isQuickMarkerTombstoned === 'function' && isQuickMarkerTombstoned(obs.localId, createdBackendId)) || !stillExists) {
+      if (typeof recordQuickMarkerTombstone === 'function') {
+        await recordQuickMarkerTombstone(obs.localId, createdBackendId).catch(() => {});
+      }
+      if (createdBackendId && sessionToken() && navigator.onLine) {
+        await deleteObservationBackend({ localId: obs.localId, backendObservationId: createdBackendId }).catch(err => {
+          logWarn('Cleanup delete for undone in-flight observation failed: ' + err.message);
+        });
+      }
+      logInfo('Discarded post-submit write for undone observation ' + obs.localId);
+      return { skipped: 'tombstoned', backendObservationId: createdBackendId };
+    }
+    obs.backendObservationId = createdBackendId;
     obs.submitStatus = 'submitted';
     obs.submitError = null;
     await db.observations.put(obs);
@@ -7063,17 +7132,28 @@ async function submitObservation(obs) {
     loadProcess(); updateQueueChip();
   } catch(e) {
     handleSyncAuthError(e);
+    const tombstoned = typeof isQuickMarkerTombstoned === 'function' && isQuickMarkerTombstoned(obs.localId, obs.backendObservationId);
+    const existsInDb = await db.observations.get(obs.localId).catch(() => null);
+    if (tombstoned || !existsInDb) {
+      logInfo('Suppressed error-state write for undone/deleted observation ' + obs.localId);
+      return { skipped: 'tombstoned' };
+    }
     obs.submitStatus = 'failed';
     obs.submitError = e.message;
     await db.observations.put(obs);
     logError('Submit failed ' + obs.localId + ': ' + e.message);
     loadProcess(); updateQueueChip();
     throw e;
+  } finally {
+    if (typeof qmInFlightSubmissions !== 'undefined') qmInFlightSubmissions.delete(obs.localId);
   }
 }
 
 async function updateBackendObservation(obs, options = {}) {
   if (!obs.backendObservationId) return;
+  if (typeof isQuickMarkerTombstoned === 'function' && isQuickMarkerTombstoned(obs.localId, obs.backendObservationId)) {
+    return { skipped: 'tombstoned' };
+  }
   // weatherSync mode: a narrowly scoped update used by manual weather
   // backfill. It PATCHes ONLY the existing backend observation — no pending
   // photo uploads, no submit-status promotion/demotion, no unrelated
@@ -7118,10 +7198,17 @@ async function updateBackendObservation(obs, options = {}) {
   if (obs.identificationSource) payload.identificationSource = obs.identificationSource;
   if (obs.identificationProvenance) payload.identificationProvenance = obs.identificationProvenance;
   if (obs.gpsProvenance) payload.gpsProvenance = obs.gpsProvenance;
+  if (typeof qmInFlightSubmissions !== 'undefined') qmInFlightSubmissions.add(obs.localId);
   try {
     const url = recordUrl(settings.observationsResource, obs.backendObservationId);
     const r = await fetch(url, { method: 'PATCH', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ data: payload }) });
     if (!r.ok) throw await httpError(r);
+    const tombstoned = typeof isQuickMarkerTombstoned === 'function' && isQuickMarkerTombstoned(obs.localId, obs.backendObservationId);
+    const existsInDb = await db.observations.get(obs.localId).catch(() => null);
+    if (tombstoned || !existsInDb) {
+      logInfo('Discarded post-PATCH write for undone/deleted observation ' + obs.localId);
+      return { skipped: 'tombstoned' };
+    }
     if (!weatherSync) {
       const photos = await db.photos.where('observationLocalId').equals(obs.localId).toArray();
       for (const ph of photos) { if (ph.uploadStatus !== 'uploaded') await uploadPhoto(ph); }
@@ -7139,6 +7226,12 @@ async function updateBackendObservation(obs, options = {}) {
     loadProcess(); updateQueueChip();
   } catch(e) {
     handleSyncAuthError(e);
+    const tombstoned = typeof isQuickMarkerTombstoned === 'function' && isQuickMarkerTombstoned(obs.localId, obs.backendObservationId);
+    const existsInDb = await db.observations.get(obs.localId).catch(() => null);
+    if (tombstoned || !existsInDb) {
+      logInfo('Suppressed error-state PATCH write for undone/deleted observation ' + obs.localId);
+      return { skipped: 'tombstoned' };
+    }
     if (weatherSync) {
       // Already-submitted observations must never be demoted by a weather
       // sync failure; record only the weather synchronization diagnostic.
@@ -7156,6 +7249,8 @@ async function updateBackendObservation(obs, options = {}) {
     logError('Update failed ' + obs.localId + ': ' + e.message);
     loadProcess(); updateQueueChip();
     throw e;
+  } finally {
+    if (typeof qmInFlightSubmissions !== 'undefined') qmInFlightSubmissions.delete(obs.localId);
   }
 }
 
@@ -7199,6 +7294,9 @@ async function deleteObservation(obs) {
     } else {
       if (!confirm('Offline — backend record not deleted yet. Delete local copy only?')) return;
     }
+  }
+  if (typeof recordQuickMarkerTombstone === 'function') {
+    await recordQuickMarkerTombstone(obs.localId, obs.backendObservationId).catch(() => {});
   }
   await db.observations.delete(obs.localId);
   if (obs.audioBlobId) await db.audioBlobs.delete(obs.audioBlobId);
@@ -8213,12 +8311,14 @@ function normalizeServerRecord(item) {
 
 async function fetchServerObservations() {
   if (!sessionToken()) return [];
+  const expectedToken = sessionToken();
+  const expectedAcct = typeof currentRemoteHistoryAccountKey === 'function' ? currentRemoteHistoryAccountKey() : null;
   try {
     const arr = (await fetchCompleteCollection(settings.observationsResource)).map(normalizeServerRecord);
     if (arr.length) {
       logInfo('Server observations fetched: ' + arr.length);
-      if (typeof persistRemoteHistoryCacheRecords === 'function') {
-        persistRemoteHistoryCacheRecords(arr).catch(() => {});
+      if (typeof persistRemoteHistoryCacheRecords === 'function' && expectedAcct && sessionToken() === expectedToken && currentRemoteHistoryAccountKey() === expectedAcct) {
+        persistRemoteHistoryCacheRecords(arr, expectedAcct).catch(() => {});
       }
     }
     return arr;
@@ -8723,23 +8823,41 @@ const QM_CATALOG = window.WFRQuickMarkersCatalog || null;
 const QM_ENGINE = window.WFRQuickMarkersEngine || null;
 const QM_CONFIG_RECORD_ID = 'default';
 const QM_ACTIVE_FREEZE_ID = 'active_freeze';
-const QM_CACHED_GPS_MAX_AGE_MS = 5 * 60 * 1000;
+const QM_REMOTE_CACHE_META_ID = 'remote_cache_meta';
+const QM_TOMBSTONES_RECORD_ID = 'deleted_tombstones';
+const QM_TOMBSTONE_MAX_ENTRIES = 500;
+const QM_TOMBSTONE_MAX_AGE_MS = 90 * 86400000;
 const QM_REMOTE_CACHE_MAX_AGE_MS = 90 * 86400000;
 const QM_REMOTE_CACHE_MAX_RECORDS = 2000;
 const QM_REMOTE_SYNC_THROTTLE_MS = 5 * 60 * 1000;
+const QM_REMOTE_SYNC_TIMEOUT_MS = 10000;
+const QM_TRACK_RECOVERY_WINDOW_MS = 30000;
+const QM_TRACK_RECOVERY_MAX_WAIT_MS = 60000;
+const QM_TRACK_RECOVERY_NEAR_MS = 3000;
+const QM_TRACK_RECOVERY_MAX_ACC_METERS = 100;
 const QM_CATEGORIES = ['bird', 'reptile', 'amphibian', 'mammal', 'fish', 'insect', 'arachnid', 'plant', 'fungus', 'other'];
 
 let qmLastKnownFix = null;
+let qmPreviousTrackerFix = null;
 let qmDebounceMs = 650;
 let qmClockOverride = null;
 const qmLastTapByKey = new Map();
 let qmCaptureChain = Promise.resolve();
+const qmInFlightSubmissions = new Set();
+const qmDeletedLocalIds = new Set();
+const qmDeletedBackendIds = new Set();
+let qmTombstones = [];
+let qmTombstonesLoaded = false;
+const qmPendingTrackRecovery = new Map();
+let qmTouchStartMeta = null;
+let qmSuppressNextGridClickUntil = 0;
 let qmToastTimerId = null;
 let qmConfigReturnFocusEl = null;
 let qmConfigSearchQuery = '';
 let qmConfigEditingAreaId = '';
 let qmConfigEditingProfileId = '';
 let qmLastRemoteSyncAt = 0;
+let qmModuleVersionMatch = true;
 
 const qmState = {
   config: QM_CATALOG ? QM_CATALOG.createDefaultConfig() : null,
@@ -8756,8 +8874,92 @@ function qmNowMs() {
   return Date.now();
 }
 
+async function loadQuickMarkerTombstones() {
+  if (qmTombstonesLoaded) return qmTombstones;
+  try {
+    const rec = await db.quickMarkerConfig.get(QM_TOMBSTONES_RECORD_ID);
+    const now = qmNowMs();
+    const cutoff = now - QM_TOMBSTONE_MAX_AGE_MS;
+    const rawList = rec && Array.isArray(rec.items) ? rec.items : [];
+    qmTombstones = rawList.filter(t => t && (t.deletedAt || 0) >= cutoff).slice(-QM_TOMBSTONE_MAX_ENTRIES);
+    qmDeletedLocalIds.clear();
+    qmDeletedBackendIds.clear();
+    for (const t of qmTombstones) {
+      if (t.localId) qmDeletedLocalIds.add(String(t.localId));
+      if (t.backendObservationId) qmDeletedBackendIds.add(String(t.backendObservationId));
+    }
+  } catch (e) {
+    qmTombstones = [];
+  }
+  qmTombstonesLoaded = true;
+  return qmTombstones;
+}
+
+async function recordQuickMarkerTombstone(localId, backendObservationId = null) {
+  await loadQuickMarkerTombstones();
+  const lId = localId ? String(localId) : null;
+  const bId = backendObservationId ? String(backendObservationId) : null;
+  if (!lId && !bId) return;
+  if (lId) qmDeletedLocalIds.add(lId);
+  if (bId) qmDeletedBackendIds.add(bId);
+  const now = qmNowMs();
+  const cutoff = now - QM_TOMBSTONE_MAX_AGE_MS;
+  qmTombstones = qmTombstones
+    .filter(t => t && (t.deletedAt || 0) >= cutoff && !(lId && t.localId === lId && (!bId || t.backendObservationId === bId)))
+    .concat([{ localId: lId, backendObservationId: bId, deletedAt: now }])
+    .slice(-QM_TOMBSTONE_MAX_ENTRIES);
+  try {
+    await db.quickMarkerConfig.put({ id: QM_TOMBSTONES_RECORD_ID, items: qmTombstones, updatedAt: now });
+  } catch (e) {}
+}
+
+function isQuickMarkerTombstoned(localId, backendObservationId = null) {
+  if (localId && qmDeletedLocalIds.has(String(localId))) return true;
+  if (backendObservationId && qmDeletedBackendIds.has(String(backendObservationId))) return true;
+  return false;
+}
+
+function currentRemoteHistoryAccountKey(user = currentUser) {
+  if (!user || (!user.id && !user.email)) return null;
+  const ident = String(user.id || user.email).trim().toLowerCase();
+  if (!ident) return null;
+  return `${apiBase().toLowerCase()}|${settings.appId || ''}|${ident}`;
+}
+
+async function clearRemoteHistoryCache() {
+  qmLastRemoteSyncAt = 0;
+  try {
+    await db.transaction('rw', db.remoteHistoryCache, db.quickMarkerConfig, async () => {
+      await db.remoteHistoryCache.clear();
+      await db.quickMarkerConfig.delete(QM_REMOTE_CACHE_META_ID);
+    });
+  } catch (e) {}
+}
+
+async function reconcileRemoteHistoryAccount(nextAccountKey) {
+  if (!nextAccountKey) {
+    await clearRemoteHistoryCache();
+    return false;
+  }
+  try {
+    const meta = await db.quickMarkerConfig.get(QM_REMOTE_CACHE_META_ID);
+    if (meta && meta.accountKey && meta.accountKey !== nextAccountKey) {
+      await clearRemoteHistoryCache();
+      logInfo('Cleared remote history cache on account change');
+      return true;
+    }
+    if (!meta) {
+      const count = await db.remoteHistoryCache.count();
+      if (count > 0) await clearRemoteHistoryCache();
+      await db.quickMarkerConfig.put({ id: QM_REMOTE_CACHE_META_ID, accountKey: nextAccountKey, syncedAt: 0, count: 0 });
+    }
+  } catch (e) {}
+  return false;
+}
+
 async function ensureQuickMarkerConfigLoaded() {
   if (!QM_CATALOG) return null;
+  await loadQuickMarkerTombstones();
   if (qmState.configLoaded && qmState.config) return qmState.config;
   try {
     const stored = await db.quickMarkerConfig.get(QM_CONFIG_RECORD_ID);
@@ -8797,10 +8999,11 @@ function qmRemoteCacheKey(obs) {
   return 'row:' + uuid();
 }
 
-function toCompactRemoteHistoryRow(obs, now) {
+function toCompactRemoteHistoryRow(obs, now, accountKey) {
   const ts = Number(obs.startedAt || obs.createdAt) || now;
   return {
     cacheKey: qmRemoteCacheKey(obs),
+    accountKey: accountKey || null,
     localId: obs.localId || null,
     backendObservationId: obs.backendObservationId || obs.id || null,
     createdAt: Number(obs.createdAt) || ts,
@@ -8816,20 +9019,31 @@ function toCompactRemoteHistoryRow(obs, now) {
     outingLocalId: obs.outingLocalId || null,
     tripLocalId: obs.tripLocalId || null,
     backendTripId: obs.backendTripId || null,
+    gpsStatus: obs.gpsStatus || null,
+    gpsProvenance: obs.gpsProvenance || null,
+    accuracyMeters: isFinite(Number(obs.accuracyMeters)) ? Number(obs.accuracyMeters) : null,
     latitude: isFinite(Number(obs.latitude)) ? Number(obs.latitude) : null,
     longitude: isFinite(Number(obs.longitude)) ? Number(obs.longitude) : null,
     cachedAt: now
   };
 }
 
-async function persistRemoteHistoryCacheRecords(serverObservations) {
+async function persistRemoteHistoryCacheRecords(serverObservations, accountKey = currentRemoteHistoryAccountKey()) {
   if (!Array.isArray(serverObservations)) return 0;
+  await loadQuickMarkerTombstones();
+  const resolvedAccountKey = accountKey || null;
+  if (!resolvedAccountKey) return 0;
   const now = qmNowMs();
   const cutoff = now - QM_REMOTE_CACHE_MAX_AGE_MS;
   const recent = serverObservations
-    .map(o => toCompactRemoteHistoryRow(o, now))
+    .filter(o => o && !isQuickMarkerTombstoned(o.localId, o.backendObservationId || o.id))
+    .map(o => toCompactRemoteHistoryRow(o, now, resolvedAccountKey))
     .filter(r => r.createdAt >= cutoff);
-  await db.transaction('rw', db.remoteHistoryCache, async () => {
+  await db.transaction('rw', db.remoteHistoryCache, db.quickMarkerConfig, async () => {
+    const meta = await db.quickMarkerConfig.get(QM_REMOTE_CACHE_META_ID);
+    if (meta && meta.accountKey && meta.accountKey !== resolvedAccountKey) {
+      await db.remoteHistoryCache.clear();
+    }
     if (recent.length) await db.remoteHistoryCache.bulkPut(recent);
     await db.remoteHistoryCache.where('createdAt').below(cutoff).delete();
     const total = await db.remoteHistoryCache.count();
@@ -8838,20 +9052,36 @@ async function persistRemoteHistoryCacheRecords(serverObservations) {
       const oldest = await db.remoteHistoryCache.orderBy('createdAt').limit(excess).primaryKeys();
       if (oldest.length) await db.remoteHistoryCache.bulkDelete(oldest);
     }
+    await db.quickMarkerConfig.put({ id: QM_REMOTE_CACHE_META_ID, accountKey: resolvedAccountKey, syncedAt: now, count: await db.remoteHistoryCache.count() });
   });
   return recent.length;
 }
 
 async function syncRemoteHistoryCache({ force = false } = {}) {
-  if (!sessionToken() || !navigator.onLine) return { status: 'skipped', reason: !sessionToken() ? 'signed_out' : 'offline' };
+  const expectedToken = sessionToken();
+  const expectedAccountKey = currentRemoteHistoryAccountKey();
+  if (!expectedToken || !expectedAccountKey || !navigator.onLine) {
+    return { status: 'skipped', reason: !expectedToken ? 'signed_out' : !expectedAccountKey ? 'no_account_identity' : 'offline' };
+  }
   const now = qmNowMs();
   if (!force && now - qmLastRemoteSyncAt < QM_REMOTE_SYNC_THROTTLE_MS) {
     return { status: 'throttled' };
   }
+  let timerId = null;
   try {
-    const arr = (await fetchCompleteCollection(settings.observationsResource)).map(normalizeServerRecord);
+    const arr = await Promise.race([
+      fetchCompleteCollection(settings.observationsResource).then(rows => rows.map(normalizeServerRecord)),
+      new Promise((_, reject) => {
+        timerId = setTimeout(() => reject(new Error('Remote history sync timeout')), QM_REMOTE_SYNC_TIMEOUT_MS);
+      })
+    ]);
+    // Post-fetch isolation check: discard if user signed out or switched accounts mid-request.
+    if (sessionToken() !== expectedToken || currentRemoteHistoryAccountKey() !== expectedAccountKey) {
+      logInfo('Discarded stale remote history sync after auth/account change');
+      return { status: 'discarded_account_changed' };
+    }
     qmLastRemoteSyncAt = now;
-    const saved = await persistRemoteHistoryCacheRecords(arr);
+    const saved = await persistRemoteHistoryCacheRecords(arr, expectedAccountKey);
     // Notice: if an outing is active, remote sync updates the cache ONLY;
     // it never rearranges active Quick Marker buttons.
     if (!activeOuting && !qmState.frozen) {
@@ -8861,28 +9091,41 @@ async function syncRemoteHistoryCache({ force = false } = {}) {
   } catch (e) {
     logWarn('Remote history cache sync skipped: ' + e.message);
     return { status: 'error', error: e.message };
+  } finally {
+    if (timerId !== null) clearTimeout(timerId);
   }
 }
 
 async function computeQuickMarkersNow(cfg, { skipSaveLastSlot = false } = {}) {
   if (!QM_CATALOG || !QM_ENGINE) return null;
+  await loadQuickMarkerTombstones();
   const nowMs = qmNowMs();
-  const [localObservations, remoteObservations, outings, trips] = await Promise.all([
+  const hasSession = !!sessionToken();
+  const [localObservations, cachedRemoteRaw, cacheMeta, outings, trips] = await Promise.all([
     db.observations.toArray(),
-    db.remoteHistoryCache.toArray(),
+    hasSession ? db.remoteHistoryCache.toArray() : Promise.resolve([]),
+    hasSession ? db.quickMarkerConfig.get(QM_REMOTE_CACHE_META_ID) : Promise.resolve(null),
     db.outings.toArray(),
     db.trips.toArray()
   ]);
+  const activeAcctKey = currentRemoteHistoryAccountKey() || (cacheMeta && cacheMeta.accountKey) || null;
+  const remoteObservations = hasSession && activeAcctKey
+    ? cachedRemoteRaw.filter(r => r && r.accountKey === activeAcctKey && !isQuickMarkerTombstoned(r.localId, r.backendObservationId || r.id))
+    : [];
   const outingsById = new Map(outings.map(o => [o.localOutingId, o]));
   const tripsById = new Map();
   for (const t of trips) {
     if (t.localTripId) tripsById.set(t.localTripId, t);
     if (t.backendTripId) tripsById.set(t.backendTripId, t);
   }
-  const currentFix = lastTrackerFix || qmLastKnownFix || captureMapLastFix || null;
+  const rawFix = lastTrackerFix || qmLastKnownFix || captureMapLastFix || null;
+  const fixEval = QM_ENGINE.evaluateQuickMarkerGpsFix
+    ? QM_ENGINE.evaluateQuickMarkerGpsFix(rawFix, nowMs, { previousFix: qmPreviousTrackerFix, geoSupported: 'geolocation' in navigator, activeOuting: !!activeOuting })
+    : null;
+  const currentFix = fixEval && fixEval.hasCoords ? rawFix : null;
   const resolved = QM_ENGINE.resolveQuickMarkers({
     config: cfg,
-    localObservations,
+    localObservations: localObservations.filter(o => o && !isQuickMarkerTombstoned(o.localId, o.backendObservationId)),
     remoteObservations,
     outingsById,
     tripsById,
@@ -9004,7 +9247,12 @@ function renderQuickMarkerPanel() {
   const badgeParts = [modeLabel];
   if (cfg.mode !== 'manual' && areaLabel) badgeParts.push(areaLabel);
   if (cfg.mode === 'seasonal' && resolved && resolved.profile && resolved.profile.name) {
-    badgeParts.push(resolved.profile.name);
+    const profName = String(resolved.profile.name).trim();
+    if (!areaLabel || !profName.toLowerCase().startsWith(areaLabel.toLowerCase())) {
+      badgeParts.push(profName);
+    } else {
+      badgeParts[badgeParts.length - 1] = profName;
+    }
   }
   badge.textContent = (locked ? '🔒 ' : '') + badgeParts.join(' · ');
   badge.className = 'qm-context-badge' + (locked ? ' locked' : '');
@@ -9061,90 +9309,27 @@ function showQuickMarkerToast({ title, sub = '', obsId = null, autoHideMs = 8000
 function snapshotQuickMarkerGps(nowMs) {
   const geoSupported = 'geolocation' in navigator;
   const fix = (activeOuting && lastTrackerFix) ? lastTrackerFix : (lastTrackerFix || qmLastKnownFix || captureMapLastFix || null);
-  if (fix && isFinite(Number(fix.latitude)) && isFinite(Number(fix.longitude))) {
-    const fixTs = Number(fix.timestamp) || nowMs;
-    const ageMs = Math.max(0, nowMs - fixTs);
-    const acc = fix.accuracyMeters != null && isFinite(Number(fix.accuracyMeters)) ? Number(fix.accuracyMeters) : null;
-    if (ageMs <= TRACK_FRESH_FIX_MAX_AGE_MS && (acc == null || acc <= TRACK_FRESH_FIX_MAX_ACCURACY_METERS)) {
-      return {
-        hasCoords: true,
-        latitude: Number(fix.latitude),
-        longitude: Number(fix.longitude),
-        accuracyMeters: acc,
-        altitude: fix.altitude != null ? Number(fix.altitude) : null,
-        heading: fix.heading != null ? Number(fix.heading) : null,
-        speed: fix.speed != null ? Number(fix.speed) : null,
-        gpsStatus: 'ok',
-        gpsError: null,
-        gpsProvenance: {
-          source: activeOuting && lastTrackerFix ? 'active_outing_tracker' : 'recent_fix',
-          isCached: false,
-          isStale: false,
-          fixTimestamp: fixTs,
-          ageMs,
-          accuracyMeters: acc
-        }
-      };
-    }
-    if (ageMs <= QM_CACHED_GPS_MAX_AGE_MS) {
-      return {
-        hasCoords: true,
-        latitude: Number(fix.latitude),
-        longitude: Number(fix.longitude),
-        accuracyMeters: acc,
-        altitude: fix.altitude != null ? Number(fix.altitude) : null,
-        heading: fix.heading != null ? Number(fix.heading) : null,
-        speed: fix.speed != null ? Number(fix.speed) : null,
-        gpsStatus: 'cached_stale',
-        gpsError: null,
-        gpsProvenance: {
-          source: 'cached_tracker_fix',
-          isCached: true,
-          isStale: true,
-          fixTimestamp: fixTs,
-          ageMs,
-          accuracyMeters: acc,
-          reason: ageMs > TRACK_FRESH_FIX_MAX_AGE_MS ? 'fix_aged_beyond_fresh_window' : 'accuracy_exceeds_fresh_threshold'
-        }
-      };
-    }
-    return {
-      hasCoords: false,
-      latitude: null, longitude: null, accuracyMeters: null, altitude: null, heading: null, speed: null,
-      gpsStatus: geoSupported ? 'unavailable' : 'unsupported',
-      gpsError: 'Cached GPS fix expired',
-      gpsProvenance: {
-        source: geoSupported ? 'unavailable' : 'unsupported',
-        isCached: false,
-        isStale: false,
-        fixTimestamp: fixTs,
-        ageMs,
-        accuracyMeters: acc,
-        reason: 'cached_fix_expired'
-      }
-    };
+  if (QM_ENGINE && typeof QM_ENGINE.evaluateQuickMarkerGpsFix === 'function') {
+    return QM_ENGINE.evaluateQuickMarkerGpsFix(fix, nowMs, {
+      previousFix: qmPreviousTrackerFix,
+      geoSupported,
+      activeOuting: !!activeOuting
+    });
   }
   return {
     hasCoords: false,
     latitude: null, longitude: null, accuracyMeters: null, altitude: null, heading: null, speed: null,
     gpsStatus: geoSupported ? 'unavailable' : 'unsupported',
-    gpsError: geoSupported ? 'No GPS fix available at tap' : 'Geolocation unsupported',
-    gpsProvenance: {
-      source: geoSupported ? 'unavailable' : 'unsupported',
-      isCached: false,
-      isStale: false,
-      fixTimestamp: null,
-      ageMs: null,
-      accuracyMeters: null,
-      reason: geoSupported ? 'no_fix_available' : 'geolocation_unsupported'
-    }
+    gpsError: geoSupported ? 'GPS engine unavailable' : 'Geolocation unsupported',
+    gpsProvenance: { source: geoSupported ? 'unavailable' : 'unsupported', quality: 'unavailable', isCached: false, isStale: false, fixTimestamp: null, ageMs: null, accuracyMeters: null, reason: 'engine_unavailable' }
   };
 }
 
 async function enrichQuickMarkerWeatherAsync(localId, lat, lon) {
-  if (!navigator.onLine || lat == null || lon == null) return;
+  if (!navigator.onLine || lat == null || lon == null || isQuickMarkerTombstoned(localId)) return;
   try {
     const w = await fetchWeather(lat, lon);
+    if (isQuickMarkerTombstoned(localId)) return;
     if (w && w.status === 'ok') {
       await mutateObservation(localId, o => {
         if (o.weatherRaw && o.weatherRaw.current) return;
@@ -9167,8 +9352,139 @@ async function enrichQuickMarkerWeatherAsync(localId, lat, lon) {
   }
 }
 
+async function recoverPendingQuickMarkerLocations(outingId) {
+  if (!outingId || !qmPendingTrackRecovery.size) return 0;
+  const now = qmNowMs();
+  const outing = await db.outings.get(outingId).catch(() => null);
+  let recoveredCount = 0;
+  for (const [localId, task] of [...qmPendingTrackRecovery.entries()]) {
+    if (isQuickMarkerTombstoned(localId) || now > task.expiresAt) {
+      qmPendingTrackRecovery.delete(localId);
+      continue;
+    }
+    if (task.outingLocalId !== outingId) continue;
+    const obs = await db.observations.get(localId).catch(() => null);
+    if (!obs || obs.latitude != null) {
+      qmPendingTrackRecovery.delete(localId);
+      continue;
+    }
+    const rows = await db.outingPoints.where('[outingLocalId+timestamp]')
+      .between([outingId, task.capturedAt - QM_TRACK_RECOVERY_WINDOW_MS], [outingId, task.capturedAt + QM_TRACK_RECOVERY_WINDOW_MS], true, true)
+      .toArray();
+    if (rows.length < 1) continue;
+    const points = normalizeBreadcrumbs({
+      timezone: outing && outing.timezoneAtStart,
+      utcOffsetSeconds: outing && outing.utcOffsetSecondsAtStart,
+      provider: 'wfr_outing_track',
+      providerOutingId: outingId,
+      points: rows
+    });
+    const eligible = points.filter(p =>
+      Number.isFinite(p.latitude) &&
+      Number.isFinite(p.longitude) &&
+      (p.accuracyMeters == null || p.accuracyMeters <= QM_TRACK_RECOVERY_MAX_ACC_METERS)
+    );
+    if (!eligible.length) continue;
+
+    // Prefer bounding-pair interpolation over nearby single-point snap so pairs within
+    // QM_TRACK_RECOVERY_WINDOW_MS (<=30s total) interpolate cleanly instead of short-circuiting.
+    const pBefore = eligible.filter(p => p.timestamp <= task.capturedAt).pop() || null;
+    const pAfter = eligible.find(p => p.timestamp >= task.capturedAt) || null;
+    let resolved = null;
+    let gapMs = null;
+
+    if (pBefore && pAfter) {
+      if (pBefore === pAfter || pAfter.timestamp === pBefore.timestamp) {
+        const estAcc = Math.max(5, Math.ceil(pBefore.accuracyMeters || 10));
+        if (estAcc <= QM_TRACK_RECOVERY_MAX_ACC_METERS) {
+          resolved = {
+            latitude: pBefore.latitude,
+            longitude: pBefore.longitude,
+            estimatedAccuracyMeters: estAcc,
+            impliedSpeedMps: 0,
+            method: 'breadcrumb_nearest',
+            points: [pBefore]
+          };
+          gapMs = 0;
+        }
+      } else {
+        const spanMs = pAfter.timestamp - pBefore.timestamp;
+        if (spanMs > 0 && spanMs <= QM_TRACK_RECOVERY_WINDOW_MS) {
+          const distanceMeters = haversine(pBefore.latitude, pBefore.longitude, pAfter.latitude, pAfter.longitude) * 1609.344;
+          const speedMps = distanceMeters / (spanMs / 1000);
+          const reportedAcc = Math.max(pBefore.accuracyMeters || 0, pAfter.accuracyMeters || 0);
+          const estAcc = Math.max(8, Math.ceil(reportedAcc + Math.min(150, distanceMeters * 0.15)));
+          if (isFinite(speedMps) && speedMps <= BREADCRUMB_MAX_PLAUSIBLE_SPEED_MPS && estAcc <= QM_TRACK_RECOVERY_MAX_ACC_METERS) {
+            const fraction = (task.capturedAt - pBefore.timestamp) / spanMs;
+            resolved = {
+              latitude: pBefore.latitude + fraction * (pAfter.latitude - pBefore.latitude),
+              longitude: interpolateLongitude(pBefore.longitude, pAfter.longitude, fraction),
+              estimatedAccuracyMeters: estAcc,
+              impliedSpeedMps: speedMps,
+              method: 'breadcrumb_interpolated',
+              points: [pBefore, pAfter]
+            };
+            gapMs = spanMs;
+          }
+        }
+      }
+      // If bounding points exist but violate gap, speed, or accuracy limits, wait/reject — do not snap single-sided.
+      if (!resolved) continue;
+    } else {
+      const nearest = eligible.reduce((best, p) => !best || Math.abs(p.timestamp - task.capturedAt) < Math.abs(best.timestamp - task.capturedAt) ? p : best, null);
+      const dt = nearest ? Math.abs(nearest.timestamp - task.capturedAt) : Infinity;
+      const estAcc = nearest ? Math.max(5, Math.ceil(nearest.accuracyMeters || 10)) : Infinity;
+      if (nearest && dt <= QM_TRACK_RECOVERY_NEAR_MS && estAcc <= QM_TRACK_RECOVERY_MAX_ACC_METERS) {
+        resolved = {
+          latitude: nearest.latitude,
+          longitude: nearest.longitude,
+          estimatedAccuracyMeters: estAcc,
+          impliedSpeedMps: null,
+          method: 'breadcrumb_nearest',
+          points: [nearest]
+        };
+        gapMs = dt;
+      }
+    }
+    if (!resolved) continue;
+    const updated = await mutateObservation(localId, o => {
+      if (o.latitude != null && o.longitude != null) return;
+      o.latitude = resolved.latitude;
+      o.longitude = resolved.longitude;
+      o.accuracyMeters = resolved.estimatedAccuracyMeters;
+      o.gpsStatus = 'interpolated';
+      o.gpsError = null;
+      o.gpsProvenance = {
+        source: 'outing_track_interpolated',
+        method: resolved.method,
+        quality: 'interpolated',
+        isCached: false,
+        isStale: false,
+        capturedAt: task.capturedAt,
+        gapMs,
+        estimatedAccuracyMeters: resolved.estimatedAccuracyMeters,
+        impliedSpeedMps: resolved.impliedSpeedMps ?? null,
+        beforeTimestamp: resolved.points && resolved.points[0] ? resolved.points[0].timestamp : null,
+        afterTimestamp: resolved.points && resolved.points[1] ? resolved.points[1].timestamp : null,
+        resolvedAt: Date.now()
+      };
+      o.weatherStatus = 'deferred';
+      o.weatherDeferredReason = navigator.onLine ? 'pending_async_enrichment' : 'offline_at_capture';
+    });
+    qmPendingTrackRecovery.delete(localId);
+    if (updated) {
+      recoveredCount++;
+      captureMapHandleObservation(updated);
+      if (navigator.onLine) enrichQuickMarkerWeatherAsync(localId, updated.latitude, updated.longitude);
+      logInfo(`Quick Marker track-interpolated ${localId} (${resolved.method})`);
+    }
+  }
+  return recoveredCount;
+}
+
 async function backfillQuickMarkerGpsAsync(localId) {
-  if (!('geolocation' in navigator)) return;
+  // During an active outing, use bounding outing-track interpolation instead of later point-in-time substitution.
+  if (activeOuting || !('geolocation' in navigator) || isQuickMarkerTombstoned(localId)) return;
   const pos = await new Promise(resolve => {
     let settled = false;
     const timer = setTimeout(() => { if (!settled) { settled = true; resolve({ status: 'timeout' }); } }, 4000);
@@ -9187,7 +9503,10 @@ async function backfillQuickMarkerGpsAsync(localId) {
           timestamp: Number(p.timestamp) || Date.now(),
           status: 'ok'
         };
-        if (validTrackCoords(p.coords)) qmLastKnownFix = fix;
+        if (validTrackCoords(p.coords)) {
+          if (qmLastKnownFix) qmPreviousTrackerFix = qmLastKnownFix;
+          qmLastKnownFix = fix;
+        }
         resolve(fix);
       },
       err => {
@@ -9196,10 +9515,26 @@ async function backfillQuickMarkerGpsAsync(localId) {
         clearTimeout(timer);
         resolve({ status: 'error', error: err && err.message ? err.message : 'unavailable' });
       },
-      { enableHighAccuracy: settings.gpsHighAccuracy, timeout: 4000, maximumAge: 10000 }
+      { enableHighAccuracy: settings.gpsHighAccuracy, timeout: 4000, maximumAge: 5000 }
     );
   });
-  if (!pos || pos.status !== 'ok') return;
+  if (!pos || pos.status !== 'ok' || isQuickMarkerTombstoned(localId)) return;
+  const existing = await db.observations.get(localId).catch(() => null);
+  if (!existing || existing.latitude != null) return;
+  const timeDeltaMs = Math.abs(pos.timestamp - (existing.startedAt || pos.timestamp));
+  const accOk = pos.accuracyMeters == null || pos.accuracyMeters <= 60;
+  const speedOk = pos.speed == null || !isFinite(pos.speed) || pos.speed <= 2.5;
+  if (timeDeltaMs > 5000 || !accOk || !speedOk) {
+    await mutateObservation(localId, o => {
+      if (o.latitude != null) return;
+      o.gpsProvenance = Object.assign({}, o.gpsProvenance || {}, {
+        asyncFixRejected: true,
+        asyncFixRejectReason: timeDeltaMs > 5000 ? 'async_fix_too_far_from_capture_time' : !accOk ? 'async_fix_low_accuracy' : 'async_fix_moving',
+        asyncFixTimeDeltaMs: timeDeltaMs
+      });
+    });
+    return;
+  }
   const updated = await mutateObservation(localId, o => {
     if (o.latitude != null && o.longitude != null) return;
     o.latitude = pos.latitude;
@@ -9211,12 +9546,14 @@ async function backfillQuickMarkerGpsAsync(localId) {
     o.gpsStatus = 'ok';
     o.gpsError = null;
     o.gpsProvenance = {
-      source: 'background_geolocation',
+      source: 'immediate_geolocation',
+      quality: 'current',
       isCached: false,
       isStale: false,
       fixTimestamp: pos.timestamp,
-      ageMs: Math.max(0, pos.timestamp - (o.startedAt || pos.timestamp)),
-      accuracyMeters: pos.accuracyMeters
+      ageMs: timeDeltaMs,
+      accuracyMeters: pos.accuracyMeters,
+      reportedSpeedMps: pos.speed ?? null
     };
     o.weatherStatus = 'deferred';
     o.weatherDeferredReason = navigator.onLine ? 'pending_async_enrichment' : 'offline_at_capture';
@@ -9257,7 +9594,8 @@ async function captureQuickMarkerSighting(markerIdOrObj, triggerEl = null) {
 
   const gpsSnap = snapshotQuickMarkerGps(capturedAt);
   if (gpsSnap.gpsStatus === 'ok') setGpsChipState('GPS ok', 'ok');
-  else if (gpsSnap.gpsStatus === 'cached_stale') setGpsChipState('GPS cached', 'warn');
+  else if (gpsSnap.gpsStatus === 'cached_recent') setGpsChipState('GPS cached', 'warn');
+  else setGpsChipState(gpsSnap.gpsStatus === 'unsupported' ? 'GPS n/a' : 'GPS unavailable', 'warn');
 
   const localId = 'obs-' + uuid();
   const outingId = activeOuting ? activeOuting.localOutingId : null;
@@ -9359,11 +9697,11 @@ async function captureQuickMarkerSighting(markerIdOrObj, triggerEl = null) {
 
   const gpsNote = gpsSnap.gpsStatus === 'ok'
     ? 'GPS recorded'
-    : gpsSnap.gpsStatus === 'cached_stale'
-      ? `Cached GPS (${Math.round((gpsSnap.gpsProvenance.ageMs || 0) / 1000)}s old)`
+    : gpsSnap.gpsStatus === 'cached_recent'
+      ? `Recent GPS (${Math.round((gpsSnap.gpsProvenance.ageMs || 0) / 1000)}s old)`
       : 'Saved without GPS';
   const netNote = navigator.onLine ? '' : ' · Offline';
-  $('capture-status').textContent = `${marker.label} saved`;
+  $('capture-status').textContent = `Last: ${marker.label}`;
   showQuickMarkerToast({
     title: `${marker.label} saved`,
     sub: gpsNote + netNote,
@@ -9372,9 +9710,16 @@ async function captureQuickMarkerSighting(markerIdOrObj, triggerEl = null) {
   });
   logInfo(`Quick Marker saved ${localId}: ${marker.label}`);
 
-  // Non-blocking background enrichment
+  // Non-blocking background enrichment / outing-track interpolation
   if (gpsSnap.hasCoords) {
     if (navigator.onLine) enrichQuickMarkerWeatherAsync(localId, obs.latitude, obs.longitude);
+  } else if (outingId) {
+    qmPendingTrackRecovery.set(localId, {
+      localId,
+      outingLocalId: outingId,
+      capturedAt,
+      expiresAt: capturedAt + QM_TRACK_RECOVERY_MAX_WAIT_MS
+    });
   } else if (gpsSnap.gpsStatus === 'unavailable') {
     backfillQuickMarkerGpsAsync(localId);
   }
@@ -9382,27 +9727,97 @@ async function captureQuickMarkerSighting(markerIdOrObj, triggerEl = null) {
 }
 
 async function undoQuickMarkerSighting(localId) {
-  if (!localId) return false;
+  if (!localId) return { undone: false, reason: 'missing_id' };
   await qmCaptureChain.catch(() => {});
   const obs = await db.observations.get(localId);
   if (!obs) {
     showQuickMarkerToast({ title: 'Sighting already removed', obsId: null, autoHideMs: 3500 });
-    return false;
+    return { undone: false, reason: 'not_found' };
   }
   const label = obs.subjectCommonName || 'Sighting';
-  await deleteObservation(obs);
+  const wasInFlight = qmInFlightSubmissions.has(localId);
+  const alreadySynced = obs.submitStatus === 'submitted' || !!obs.backendObservationId;
+
+  if (alreadySynced) {
+    if (!sessionToken() || !navigator.onLine) {
+      showQuickMarkerToast({
+        title: `${label} already synced`,
+        sub: 'Delete synced sightings from the Review tab when online.',
+        obsId: null,
+        autoHideMs: 6000
+      });
+      return { undone: false, reason: 'already_synced_offline_or_signed_out' };
+    }
+    try {
+      const r = await fetch(recordUrl(settings.observationsResource, obs.backendObservationId), {
+        method: 'DELETE',
+        headers: authHeaders()
+      });
+      if (!r.ok && r.status !== 404) throw await httpError(r);
+      logInfo('Quick Marker undo deleted backend observation ' + obs.localId);
+    } catch (e) {
+      handleSyncAuthError(e);
+      logWarn('Quick Marker undo backend delete failed: ' + e.message);
+      showQuickMarkerToast({
+        title: `Could not undo synced ${label}`,
+        sub: 'Remote delete failed — delete from the Review tab.',
+        obsId: null,
+        autoHideMs: 6000
+      });
+      return { undone: false, reason: 'backend_delete_failed', error: e.message };
+    }
+  }
+
+  qmPendingTrackRecovery.delete(localId);
+  await recordQuickMarkerTombstone(obs.localId, obs.backendObservationId);
+  await db.observations.delete(obs.localId);
+  if (obs.audioBlobId) await db.audioBlobs.delete(obs.audioBlobId).catch(() => {});
+  const photos = await db.photos.where('observationLocalId').equals(obs.localId).toArray();
+  for (const ph of photos) {
+    if (ph.blobId) await db.audioBlobs.delete(ph.blobId).catch(() => {});
+    await db.photos.delete(ph.localPhotoId).catch(() => {});
+  }
+  try {
+    if (obs.backendObservationId) await db.remoteHistoryCache.delete('remote:' + String(obs.backendObservationId));
+    await db.remoteHistoryCache.delete('local:' + String(obs.localId));
+  } catch (e) {}
+
+  if (obs.outingLocalId) {
+    const remainingCount = await db.observations.where('outingLocalId').equals(obs.outingLocalId).count();
+    await db.outings.where('localOutingId').equals(obs.outingLocalId).modify(o => {
+      o.observationCount = remainingCount;
+      o.updatedAt = Date.now();
+    });
+    if (activeOuting && activeOuting.localOutingId === obs.outingLocalId) {
+      activeOuting.observationCount = remainingCount;
+    }
+  }
+  if (captureMapSessionObs && typeof captureMapSessionObs.delete === 'function') {
+    captureMapSessionObs.delete(obs.localId);
+  }
   if (lastCapturedLocalId === localId) lastCapturedLocalId = null;
   if (qmState.lastCapturedObsId === localId) qmState.lastCapturedObsId = null;
+
+  refreshCapturePhotoCount();
+  captureMapRefreshSightings();
   await updateQueueChip();
   await renderSessionBanner().catch(() => {});
   renderOutingStatus();
   if ($('tab-review') && $('tab-review').classList.contains('active')) {
     await loadReview();
   }
+  if (!activeOuting) {
+    await refreshQuickMarkers({ force: true, skipSaveLastSlot: true });
+  }
   $('capture-status').textContent = `${label} removed`;
-  showQuickMarkerToast({ title: `${label} removed`, sub: 'Outing count and map updated', obsId: null, autoHideMs: 4000 });
+  showQuickMarkerToast({
+    title: `${label} removed`,
+    sub: alreadySynced ? 'Removed locally and from CFLab' : wasInFlight ? 'Cancelled pending sync' : 'Outing count and map updated',
+    obsId: null,
+    autoHideMs: 4000
+  });
   logInfo(`Quick Marker undone ${localId}: ${label}`);
-  return true;
+  return { undone: true, alreadySynced, wasInFlight };
 }
 
 async function saveQuickMarkerConfig(nextRaw, { applyToActiveOuting = false } = {}) {
@@ -9457,8 +9872,15 @@ async function renderQuickMarkerConfigModal() {
   const cfg = await ensureQuickMarkerConfigLoaded();
   const preview = await computeQuickMarkersNow(cfg, { skipSaveLastSlot: true });
   const diag = preview ? preview.diagnostics : {};
-  const remoteTotal = await db.remoteHistoryCache.count().catch(() => 0);
-  const localTotal = await db.observations.count().catch(() => 0);
+  const hasSession = !!sessionToken();
+  const activeAcctKey = currentRemoteHistoryAccountKey();
+  const [cachedRemoteAll, localTotal] = await Promise.all([
+    hasSession ? db.remoteHistoryCache.toArray().catch(() => []) : Promise.resolve([]),
+    db.observations.count().catch(() => 0)
+  ]);
+  const remoteTotal = hasSession && activeAcctKey
+    ? cachedRemoteAll.filter(r => r && r.accountKey === activeAcctKey && !isQuickMarkerTombstoned(r.localId, r.backendObservationId || r.id)).length
+    : (hasSession ? cachedRemoteAll.length : 0);
 
   const areaOptions = [`<option value="auto"${cfg.selectedAreaId === 'auto' ? ' selected' : ''}>Auto-detect (GPS / recent sightings)</option>`]
     .concat((cfg.areas || []).map(a => `<option value="${escapeHtml(a.id)}"${cfg.selectedAreaId === a.id ? ' selected' : ''}>${escapeHtml(a.name)}</option>`))
@@ -9480,9 +9902,9 @@ async function renderQuickMarkerConfigModal() {
       </div>
     </div>` : '';
 
-  const historySummary = sessionToken() && navigator.onLine
-    ? `Local history (${localTotal} total) + cached CFLab history (${remoteTotal} cached, ${diag.remoteIncludedCount || 0} remote-only in ${cfg.lookbackDays}d window).`
-    : `Local history only (${localTotal} local, ${remoteTotal} cached remote — ${!navigator.onLine ? 'offline' : 'CFLab signed out'}).`;
+  const historySummary = hasSession && navigator.onLine
+    ? `Local history (${localTotal} total) + cached CFLab history (${remoteTotal} cached for current account, ${diag.remoteIncludedCount || 0} remote-only in ${cfg.lookbackDays}d window).`
+    : `Local history only (${localTotal} local, ${hasSession ? remoteTotal : 0} cached remote — ${!navigator.onLine ? 'offline' : 'CFLab signed out'}).`;
 
   const resolvedRowsHtml = (preview && preview.markers ? preview.markers : []).map((m, idx) => {
     const svg = QM_CATALOG.getMarkerSvg(m.icon, m.category);
@@ -10012,7 +10434,50 @@ function closeQuickMarkerConfig() {
 }
 
 if ($('qm-grid')) {
-  $('qm-grid').addEventListener('click', e => {
+  const qmGridEl = $('qm-grid');
+  let qmTouchStart = null;
+  let qmSuppressUntil = 0;
+  const markTouchStart = (x, y) => {
+    qmTouchStart = { x, y, scrollY: window.scrollY || 0, at: Date.now() };
+  };
+  const checkTouchMoved = (x, y) => {
+    if (!qmTouchStart) return false;
+    const dx = Math.abs((x || 0) - qmTouchStart.x);
+    const dy = Math.abs((y || 0) - qmTouchStart.y);
+    const dScroll = Math.abs((window.scrollY || 0) - qmTouchStart.scrollY);
+    if (dx > 12 || dy > 12 || dScroll > 8) {
+      qmSuppressUntil = Date.now() + 350;
+      return true;
+    }
+    return false;
+  };
+  qmGridEl.addEventListener('pointerdown', e => {
+    markTouchStart(e.clientX, e.clientY);
+  }, { passive: true });
+  qmGridEl.addEventListener('pointermove', e => {
+    if (qmTouchStart && e.pointerType !== 'mouse') checkTouchMoved(e.clientX, e.clientY);
+  }, { passive: true });
+  qmGridEl.addEventListener('pointerup', e => {
+    if (e.pointerType !== 'mouse') checkTouchMoved(e.clientX, e.clientY);
+  }, { passive: true });
+  qmGridEl.addEventListener('touchstart', e => {
+    const t = e.touches && e.touches[0];
+    if (t) markTouchStart(t.clientX, t.clientY);
+  }, { passive: true });
+  qmGridEl.addEventListener('touchmove', e => {
+    const t = e.touches && e.touches[0];
+    if (t) checkTouchMoved(t.clientX, t.clientY);
+  }, { passive: true });
+  qmGridEl.addEventListener('click', e => {
+    if (Date.now() < qmSuppressUntil) {
+      qmSuppressUntil = 0;
+      return;
+    }
+    if (qmTouchStart && (Date.now() - qmTouchStart.at) < 1000 && Math.abs((window.scrollY || 0) - qmTouchStart.scrollY) > 8) {
+      qmTouchStart = null;
+      return;
+    }
+    qmTouchStart = null;
     const btn = e.target.closest('button.qm-btn[data-qm-id]');
     if (!btn) return;
     captureQuickMarkerSighting(btn.dataset.qmId, btn);
@@ -10053,10 +10518,53 @@ async function updateQueueChip() {
 }
 
 /* ========================
+   Offline Shell & Module Compatibility
+   ======================== */
+function getQuickMarkerModuleVersionStatus() {
+  const catalogVersion = QM_CATALOG && QM_CATALOG.MODULE_VERSION ? QM_CATALOG.MODULE_VERSION : null;
+  const engineVersion = QM_ENGINE && QM_ENGINE.MODULE_VERSION ? QM_ENGINE.MODULE_VERSION : null;
+  return {
+    appVersion: APP_VERSION,
+    catalogVersion,
+    engineVersion,
+    matches: !!QM_CATALOG && !!QM_ENGINE && catalogVersion === APP_VERSION && engineVersion === APP_VERSION
+  };
+}
+
+function checkQuickMarkerModuleVersions() {
+  const status = getQuickMarkerModuleVersionStatus();
+  if (!QM_CATALOG || !QM_ENGINE) {
+    logWarn('Quick Marker modules did not load completely; falling back to generic Mark/Voice/Photo capture.');
+    return status;
+  }
+  if (!status.matches) {
+    logWarn(`Quick Marker module version mismatch (app=${status.appVersion}, catalog=${status.catalogVersion}, engine=${status.engineVersion}).`);
+  }
+  return status;
+}
+
+function registerWfrServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  const host = (location && location.hostname) || '';
+  const proto = (location && location.protocol) || '';
+  const isLocalhost = host === 'localhost' || host === '127.0.0.1';
+  if (proto !== 'https:' && !(proto === 'http:' && isLocalhost)) return;
+  navigator.serviceWorker.register('./wfr-sw.js', { scope: './wildlife-field-recorder.html' })
+    .then(reg => {
+      logInfo('WFR offline shell SW registered for scope ' + reg.scope);
+    })
+    .catch(err => {
+      logWarn('WFR offline shell SW registration skipped: ' + (err && err.message ? err.message : err));
+    });
+}
+
+/* ========================
    Init
    ======================== */
 async function init() {
   logInfo('Wildlife Field Recorder ' + APP_VERSION + ' started');
+  checkQuickMarkerModuleVersions();
+  registerWfrServiceWorker();
   updateQueueChip();
   loadSetup();
   restoreSession().catch(e => logWarn('Session restore failed: ' + e.message));
@@ -10148,6 +10656,13 @@ window.__WFR_TEST__ = {
   setQuickMarkerDebounceMs: ms => { qmDebounceMs = Number.isFinite(Number(ms)) && Number(ms) >= 0 ? Number(ms) : 650; },
   setQuickMarkerClockOverride: val => { qmClockOverride = val == null ? null : val; },
   setQuickMarkerLastFix: fix => { qmLastKnownFix = fix; },
+  setQuickMarkerPreviousFix: fix => { qmPreviousTrackerFix = fix; },
+  recoverPendingQuickMarkerLocations,
+  isObservationLocationTrustworthy,
+  clearRemoteHistoryCache,
+  isQuickMarkerTombstoned,
+  currentRemoteHistoryAccountKey,
+  getQuickMarkerModuleVersionStatus,
   getQuickMarkerState: () => ({
     config: qmState.config ? JSON.parse(JSON.stringify(qmState.config)) : null,
     resolved: qmState.resolved ? JSON.parse(JSON.stringify(qmState.resolved)) : null,

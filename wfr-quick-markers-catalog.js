@@ -7,6 +7,8 @@
 })(typeof self !== 'undefined' ? self : globalThis, function () {
   'use strict';
 
+  var MODULE_VERSION = '2026.12.13.2';
+
   var VALID_WILDLIFE_CATEGORIES = {
     bird: true,
     reptile: true,
@@ -1425,6 +1427,7 @@
   }
 
   return {
+    MODULE_VERSION: MODULE_VERSION,
     CATALOG: CATALOG,
     CATALOG_BY_ID: CATALOG_BY_ID,
     ICONS: ICONS,

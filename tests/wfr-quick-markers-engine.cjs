@@ -146,6 +146,17 @@ function test(name, fn) {
 // ---------------------------------------------------------------------------
 // 1. Constants & Calendar / Seasonal Profile Tests
 // ---------------------------------------------------------------------------
+test('MODULE_VERSION and GPS_VALIDITY_RULES match specification', () => {
+  assert.equal(Engine.MODULE_VERSION, '2026.12.13.2');
+  const inst = Engine.createEngine({ catalog: TestCatalog });
+  assert.equal(inst.MODULE_VERSION, '2026.12.13.2');
+  assert.equal(typeof inst.evaluateQuickMarkerGpsFix, 'function');
+  assert.equal(typeof inst.hasTrustworthyLocation, 'function');
+  assert.equal(Engine.GPS_VALIDITY_RULES.FRESH_MAX_AGE_MS, 15000);
+  assert.equal(Engine.GPS_VALIDITY_RULES.UNKNOWN_SPEED_ASSUMED_MPS, 11.2);
+  assert.equal(Engine.GPS_VALIDITY_RULES.TRUSTWORTHY_OBS_MAX_ACCURACY_METERS, 250);
+});
+
 test('DEFAULT_RANKING_WEIGHTS matches specification', () => {
   assert.equal(Engine.DEFAULT_RANKING_WEIGHTS.outingWeight, 4.0);
   assert.equal(Engine.DEFAULT_RANKING_WEIGHTS.dayWeight, 2.5);
@@ -740,5 +751,243 @@ if (fs.existsSync(catalogPath)) {
     assert.equal(cfgRes.markers[0].sourceTier, 'pinned');
   });
 }
+
+// ---------------------------------------------------------------------------
+// 7. GPS Fix Evaluation & Location Trustworthiness Contamination Guards
+// ---------------------------------------------------------------------------
+test('evaluateQuickMarkerGpsFix: 45 mph driving movement tiers (2s ok, 5s cached_recent, 15s/45s/5m rejected)', () => {
+  const nowMs = localTimestamp(2026, 12, 20, 12, 0);
+  const baseFix = {
+    latitude: 38.374,
+    longitude: -87.768,
+    accuracyMeters: 12,
+    altitude: 135,
+    heading: 90,
+    speed: 20.1 // ~45 mph
+  };
+
+  // 2s old -> ~40.2m disp + 12m acc = 52.2m uncertainty -> ok
+  const ok2s = Engine.evaluateQuickMarkerGpsFix(
+    Object.assign({}, baseFix, { timestamp: nowMs - 2000 }),
+    nowMs,
+    { activeOuting: true }
+  );
+  assert.equal(ok2s.hasCoords, true);
+  assert.equal(ok2s.latitude, 38.374);
+  assert.equal(ok2s.longitude, -87.768);
+  assert.equal(ok2s.gpsStatus, 'ok');
+  assert.equal(ok2s.gpsError, null);
+  assert.equal(ok2s.gpsProvenance.source, 'active_outing_tracker');
+  assert.equal(ok2s.gpsProvenance.quality, 'current');
+  assert.equal(ok2s.gpsProvenance.isCached, false);
+  assert.equal(ok2s.gpsProvenance.isStale, false);
+  assert.equal(ok2s.gpsProvenance.speedSource, 'reported');
+  assert.equal(ok2s.gpsProvenance.reportedSpeedMps, 20.1);
+  assert.equal(ok2s.gpsProvenance.estimatedDisplacementMeters, 40.2);
+  assert.equal(ok2s.gpsProvenance.effectiveUncertaintyMeters, 52.2);
+
+  // 5s old -> ~100.5m disp + 12m acc = 112.5m uncertainty -> cached_recent (driving)
+  const cached5s = Engine.evaluateQuickMarkerGpsFix(
+    Object.assign({}, baseFix, { timestamp: nowMs - 5000 }),
+    nowMs
+  );
+  assert.equal(cached5s.hasCoords, true);
+  assert.equal(cached5s.gpsStatus, 'cached_recent');
+  assert.equal(cached5s.gpsProvenance.source, 'cached_tracker_fix');
+  assert.equal(cached5s.gpsProvenance.quality, 'recent_cached');
+  assert.equal(cached5s.gpsProvenance.movementRegime, 'driving');
+  assert.equal(cached5s.gpsProvenance.isCached, true);
+  assert.equal(cached5s.gpsProvenance.isStale, false);
+  assert.equal(cached5s.gpsProvenance.estimatedDisplacementMeters, 100.5);
+
+  // 15s, 45s, 5-min old -> rejected without leaking coords
+  for (const ageMs of [15000, 45000, 5 * MS_MIN]) {
+    const rej = Engine.evaluateQuickMarkerGpsFix(
+      Object.assign({}, baseFix, { timestamp: nowMs - ageMs }),
+      nowMs
+    );
+    assert.equal(rej.hasCoords, false, `Driving age ${ageMs}ms must reject`);
+    assert.equal(rej.latitude, null);
+    assert.equal(rej.longitude, null);
+    assert.equal(rej.accuracyMeters, null);
+    assert.equal(rej.gpsStatus, 'unavailable');
+    assert.equal(rej.gpsProvenance.source, 'rejected_stale_or_low_quality');
+    assert.equal(rej.gpsProvenance.quality, 'unavailable');
+    assert.equal(rej.gpsProvenance.isCached, false);
+    assert.equal(rej.gpsProvenance.isStale, true);
+    assert.equal(rej.gpsProvenance.reason, 'driving_displacement_exceeded');
+  }
+});
+
+test('evaluateQuickMarkerGpsFix: stationary and walking regimes', () => {
+  const nowMs = localTimestamp(2026, 12, 20, 12, 0);
+
+  // Stationary (0 m/s): 10s -> ok, 45s -> cached_recent, 90s -> rejected
+  const statBase = { latitude: 38.374, longitude: -87.768, accuracyMeters: 15, speed: 0 };
+  const stat10 = Engine.evaluateQuickMarkerGpsFix(Object.assign({}, statBase, { timestamp: nowMs - 10000 }), nowMs);
+  assert.equal(stat10.gpsStatus, 'ok');
+  assert.equal(stat10.gpsProvenance.source, 'recent_fix');
+
+  const stat45 = Engine.evaluateQuickMarkerGpsFix(Object.assign({}, statBase, { timestamp: nowMs - 45000 }), nowMs);
+  assert.equal(stat45.hasCoords, true);
+  assert.equal(stat45.gpsStatus, 'cached_recent');
+  assert.equal(stat45.gpsProvenance.movementRegime, 'stationary');
+
+  const stat90 = Engine.evaluateQuickMarkerGpsFix(Object.assign({}, statBase, { timestamp: nowMs - 90000 }), nowMs);
+  assert.equal(stat90.hasCoords, false);
+  assert.equal(stat90.latitude, null);
+  assert.equal(stat90.gpsStatus, 'unavailable');
+  assert.equal(stat90.gpsProvenance.isStale, true);
+
+  // Walking (1.5 m/s): 25s (37.5m) -> cached_recent, 40s -> rejected
+  const walkBase = { latitude: 38.374, longitude: -87.768, accuracyMeters: 15, speed: 1.5 };
+  const walk25 = Engine.evaluateQuickMarkerGpsFix(Object.assign({}, walkBase, { timestamp: nowMs - 25000 }), nowMs);
+  assert.equal(walk25.hasCoords, true);
+  assert.equal(walk25.gpsStatus, 'cached_recent');
+  assert.equal(walk25.gpsProvenance.movementRegime, 'walking');
+  assert.equal(walk25.gpsProvenance.estimatedDisplacementMeters, 37.5);
+
+  const walk40 = Engine.evaluateQuickMarkerGpsFix(Object.assign({}, walkBase, { timestamp: nowMs - 40000 }), nowMs);
+  assert.equal(walk40.hasCoords, false);
+  assert.equal(walk40.latitude, null);
+  assert.equal(walk40.gpsStatus, 'unavailable');
+  assert.equal(walk40.gpsProvenance.isStale, true);
+});
+
+test('evaluateQuickMarkerGpsFix: track-derived speed from previousFix, unknown speed, low accuracy, and unsupported/missing fix', () => {
+  const nowMs = localTimestamp(2026, 12, 20, 12, 0);
+
+  // Track-derived stationary/slow speed from previousFix when fix.speed is null
+  // Same coordinates 10s apart -> 0 m/s derived -> allows 45s cached_recent
+  const prevSame = { latitude: 38.374, longitude: -87.768, timestamp: nowMs - 55000 };
+  const fix45s = { latitude: 38.374, longitude: -87.768, accuracyMeters: 15, speed: null, timestamp: nowMs - 45000 };
+  const derivedStat = Engine.evaluateQuickMarkerGpsFix(fix45s, nowMs, { previousFix: prevSame });
+  assert.equal(derivedStat.hasCoords, true);
+  assert.equal(derivedStat.gpsStatus, 'cached_recent');
+  assert.equal(derivedStat.gpsProvenance.speedSource, 'track_derived');
+  assert.equal(derivedStat.gpsProvenance.reportedSpeedMps, null);
+  assert.equal(derivedStat.gpsProvenance.movementRegime, 'stationary');
+
+  // Track-derived driving speed (~22.2 m/s over 10s = ~222m ~ 0.002 deg lat)
+  const prevDrive = { latitude: 38.372, longitude: -87.768, timestamp: nowMs - 25000 };
+  const fixDrive = { latitude: 38.374, longitude: -87.768, accuracyMeters: 10, speed: null, timestamp: nowMs - 15000 };
+  const derivedDrive = Engine.evaluateQuickMarkerGpsFix(fixDrive, nowMs, { previousFix: prevDrive });
+  assert.equal(derivedDrive.hasCoords, false);
+  assert.equal(derivedDrive.gpsProvenance.speedSource, 'track_derived');
+  assert.equal(derivedDrive.gpsProvenance.isStale, true);
+  assert.equal(derivedDrive.gpsProvenance.reason, 'driving_displacement_exceeded');
+
+  // Unknown speed (speed: null, no previousFix): 10s (112m) -> cached_recent, 20s (224m) -> rejected, 5m -> rejected
+  const unk10 = Engine.evaluateQuickMarkerGpsFix(
+    { latitude: 38.374, longitude: -87.768, accuracyMeters: 15, speed: null, timestamp: nowMs - 10000 },
+    nowMs
+  );
+  assert.equal(unk10.hasCoords, true);
+  assert.equal(unk10.gpsStatus, 'cached_recent');
+  assert.equal(unk10.gpsProvenance.speedSource, 'unknown');
+  assert.equal(unk10.gpsProvenance.movementRegime, 'unknown_movement');
+  assert.equal(unk10.gpsProvenance.estimatedDisplacementMeters, 112);
+
+  for (const ageMs of [20000, 5 * MS_MIN]) {
+    const unkRej = Engine.evaluateQuickMarkerGpsFix(
+      { latitude: 38.374, longitude: -87.768, accuracyMeters: 15, speed: null, timestamp: nowMs - ageMs },
+      nowMs
+    );
+    assert.equal(unkRej.hasCoords, false);
+    assert.equal(unkRej.latitude, null);
+    assert.equal(unkRej.gpsStatus, 'unavailable');
+    assert.equal(unkRej.gpsProvenance.isStale, true);
+  }
+
+  // Low accuracy (150m and 300m) -> rejected
+  for (const acc of [150, 300]) {
+    const lowAcc = Engine.evaluateQuickMarkerGpsFix(
+      { latitude: 38.374, longitude: -87.768, accuracyMeters: acc, speed: 0, timestamp: nowMs - 1000 },
+      nowMs
+    );
+    assert.equal(lowAcc.hasCoords, false);
+    assert.equal(lowAcc.latitude, null);
+    assert.equal(lowAcc.gpsStatus, 'unavailable');
+    assert.equal(lowAcc.gpsProvenance.isStale, true);
+    assert.equal(lowAcc.gpsProvenance.reason, 'accuracy_too_low');
+  }
+
+  // Missing / out-of-range / unsupported fix
+  const missing = Engine.evaluateQuickMarkerGpsFix(null, nowMs);
+  assert.equal(missing.hasCoords, false);
+  assert.equal(missing.gpsStatus, 'unavailable');
+  assert.equal(missing.gpsProvenance.isStale, false);
+  assert.equal(missing.gpsProvenance.reason, 'no_fix_available');
+
+  const unsupported = Engine.evaluateQuickMarkerGpsFix({ latitude: 95, longitude: 0 }, nowMs, { geoSupported: false });
+  assert.equal(unsupported.hasCoords, false);
+  assert.equal(unsupported.gpsStatus, 'unsupported');
+  assert.equal(unsupported.gpsProvenance.reason, 'geolocation_unsupported');
+});
+
+test('hasTrustworthyLocation and contamination guards prevent stale/low-accuracy coords from poisoning area inference or matching', () => {
+  const nowMs = localTimestamp(2026, 12, 20, 12, 0);
+  const gibson = TEST_AREAS[0];
+  const contextMaps = {
+    outingsById: new Map([
+      ['out_kw', { localOutingId: 'out_kw', name: 'Gibson Dike Walk' }],
+      ['out_area', { localOutingId: 'out_area', areaId: 'gibson_lake', name: 'Other' }]
+    ]),
+    tripsById: {
+      trip_kw: { tripLocalId: 'trip_kw', title: 'Lake Survey' }
+    }
+  };
+
+  assert.equal(Engine.hasTrustworthyLocation({ latitude: 38.374, longitude: -87.768, gpsStatus: 'ok', accuracyMeters: 20 }), true);
+  assert.equal(Engine.hasTrustworthyLocation({ latitude: 38.374, longitude: -87.768, gpsStatus: 'cached_recent', accuracyMeters: 80 }), true);
+  assert.equal(Engine.hasTrustworthyLocation({ latitude: 38.374, longitude: -87.768, gpsStatus: 'cached_stale' }), false);
+  assert.equal(Engine.hasTrustworthyLocation({ latitude: 38.374, longitude: -87.768, gpsStatus: 'unavailable' }), false);
+  assert.equal(Engine.hasTrustworthyLocation({ latitude: 38.374, longitude: -87.768, gpsStatus: 'error' }), false);
+  assert.equal(Engine.hasTrustworthyLocation({ latitude: 38.374, longitude: -87.768, gpsStatus: 'unsupported' }), false);
+  assert.equal(Engine.hasTrustworthyLocation({ latitude: 38.374, longitude: -87.768, gpsProvenance: { isStale: true } }), false);
+  assert.equal(Engine.hasTrustworthyLocation({ latitude: 38.374, longitude: -87.768, gpsProvenance: { quality: 'unavailable' } }), false);
+  assert.equal(Engine.hasTrustworthyLocation({ latitude: 38.374, longitude: -87.768, gpsProvenance: { quality: 'low' } }), false);
+  assert.equal(Engine.hasTrustworthyLocation({ latitude: 38.374, longitude: -87.768, accuracyMeters: 300 }), false);
+  assert.equal(Engine.hasTrustworthyLocation({ latitude: null, longitude: -87.768 }), false);
+
+  // matchObservationToArea ignores untrustworthy GPS coordinates
+  assert.equal(Engine.matchObservationToArea({ latitude: 38.374, longitude: -87.768, gpsStatus: 'cached_stale' }, gibson, contextMaps), false);
+  assert.equal(Engine.matchObservationToArea({ latitude: 38.374, longitude: -87.768, gpsProvenance: { isStale: true } }, gibson, contextMaps), false);
+  assert.equal(Engine.matchObservationToArea({ latitude: 38.374, longitude: -87.768, accuracyMeters: 300 }, gibson, contextMaps), false);
+
+  // Explicit area IDs and keyword fallback still match when coords are untrustworthy
+  assert.equal(Engine.matchObservationToArea({ quickMarkerAreaId: 'gibson_lake', latitude: 38.374, longitude: -87.768, gpsStatus: 'cached_stale' }, gibson, contextMaps), true);
+  assert.equal(Engine.matchObservationToArea({ outingLocalId: 'out_area', gpsStatus: 'unavailable' }, gibson, contextMaps), true);
+  assert.equal(Engine.matchObservationToArea({ outingLocalId: 'out_kw', latitude: 40.0, longitude: -85.0, gpsStatus: 'cached_stale' }, gibson, contextMaps), true);
+  assert.equal(Engine.matchObservationToArea({ tripLocalId: 'trip_kw', latitude: 40.0, longitude: -85.0, accuracyMeters: 300 }, gibson, contextMaps), true);
+
+  // resolveEffectiveArea skips untrustworthy recentObservations for recent_history_inferred
+  const contaminatedArea = Engine.resolveEffectiveArea({
+    areas: TEST_AREAS,
+    selectedAreaId: 'auto',
+    currentFix: null,
+    recentObservations: [
+      { localId: 'stale_patoka', startedAt: nowMs - 5 * MS_MIN, latitude: 38.366, longitude: -87.350, gpsStatus: 'cached_stale' },
+      { localId: 'prov_stale', startedAt: nowMs - 10 * MS_MIN, latitude: 38.366, longitude: -87.350, gpsProvenance: { isStale: true } },
+      { localId: 'low_acc', startedAt: nowMs - 15 * MS_MIN, latitude: 38.366, longitude: -87.350, accuracyMeters: 300 },
+      { localId: 'good_gibson', startedAt: nowMs - 60 * MS_MIN, latitude: 38.374, longitude: -87.768, gpsStatus: 'ok', accuracyMeters: 20 }
+    ],
+    nowMs
+  });
+  assert.equal(contaminatedArea.id, 'gibson_lake');
+  assert.equal(contaminatedArea.resolutionSource, 'recent_history_inferred');
+
+  const allBadArea = Engine.resolveEffectiveArea({
+    areas: TEST_AREAS,
+    selectedAreaId: 'auto',
+    currentFix: null,
+    recentObservations: [
+      { localId: 'stale_only', startedAt: nowMs - 5 * MS_MIN, latitude: 38.374, longitude: -87.768, gpsStatus: 'cached_stale' }
+    ],
+    nowMs
+  });
+  assert.equal(allBadArea.id, 'general');
+  assert.equal(allBadArea.resolutionSource, 'general_fallback');
+});
 
 console.log(`PASS: ${passed} WFR Quick Markers engine test suites passed.${fs.existsSync(catalogPath) ? ' (Including real catalog integration)' : ' (Catalog file not yet present; unit suites ran with test catalog)'}`);

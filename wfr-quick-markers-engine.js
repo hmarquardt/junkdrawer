@@ -13,6 +13,8 @@
 })(typeof self !== 'undefined' ? self : globalThis, function (Catalog) {
   'use strict';
 
+  var MODULE_VERSION = '2026.12.13.2';
+
   var MS_PER_MINUTE = 60000;
   var MS_PER_HOUR = 3600000;
   var MS_PER_DAY = 86400000;
@@ -34,6 +36,37 @@
     encounterDistanceMiles: 0.25
   });
 
+  /**
+   * Movement-aware GPS fix validity rules and uncertainty limits for quick markers.
+   */
+  var GPS_VALIDITY_RULES = Object.freeze({
+    FRESH_MAX_AGE_MS: 15000,
+    FRESH_MAX_ACCURACY_METERS: 60,
+    FRESH_MAX_DISPLACEMENT_METERS: 50,
+    FRESH_MAX_UNCERTAINTY_METERS: 100,
+
+    STATIONARY_SPEED_MPS: 1.0,
+    STATIONARY_MAX_AGE_MS: 60000,
+    STATIONARY_MAX_DISPLACEMENT_METERS: 60,
+
+    WALKING_SPEED_MPS: 2.5,
+    WALKING_MAX_AGE_MS: 30000,
+    WALKING_MAX_DISPLACEMENT_METERS: 75,
+
+    DRIVING_MAX_AGE_MS: 10000,
+    DRIVING_MAX_DISPLACEMENT_METERS: 120,
+
+    UNKNOWN_SPEED_ASSUMED_MPS: 11.2, // ~25 mph conservative road-cruising assumption
+    UNKNOWN_SPEED_MAX_AGE_MS: 15000,
+    UNKNOWN_SPEED_MAX_DISPLACEMENT_METERS: 150,
+
+    MAX_ACCEPTABLE_ACCURACY_METERS: 100,
+    MAX_ACCEPTABLE_UNCERTAINTY_METERS: 200,
+    TRUSTWORTHY_OBS_MAX_ACCURACY_METERS: 250
+  });
+
+  var METERS_PER_MILE = 1609.344;
+
   function resolveNowMs(nowMs) {
     if (nowMs === undefined || nowMs === null) return Date.now();
     var num = Number(nowMs);
@@ -52,8 +85,23 @@
 
   function isFiniteCoord(val) {
     if (val === null || val === undefined || val === '') return false;
+    if (typeof val === 'string' && val.trim() === '') return false;
     var num = Number(val);
     return Number.isFinite(num);
+  }
+
+  function isValidLatLon(lat, lon) {
+    if (!isFiniteCoord(lat) || !isFiniteCoord(lon)) return false;
+    var nLat = Number(lat);
+    var nLon = Number(lon);
+    return nLat >= -90 && nLat <= 90 && nLon >= -180 && nLon <= 180;
+  }
+
+  function toFiniteNumberOrNull(val) {
+    if (val === null || val === undefined) return null;
+    if (typeof val === 'string' && val.trim() === '') return null;
+    var num = Number(val);
+    return Number.isFinite(num) ? num : null;
   }
 
   function lookupInMap(mapOrObj, key) {
@@ -305,6 +353,245 @@
     return EARTH_RADIUS_MILES * c;
   }
 
+  /**
+   * Evaluate whether a GPS fix is current, acceptably recent, or too stale/uncertain
+   * for quick-marker location capture, taking movement speed and accuracy into account.
+   * Rejected fixes never leak stale coordinates.
+   * @param {Object|null} fix
+   * @param {number} [nowMs=Date.now()]
+   * @param {Object} [options]
+   * @returns {Object}
+   */
+  function evaluateQuickMarkerGpsFix(fix, nowMs, options) {
+    var opts = options || {};
+    var geoSupported = opts.geoSupported !== false;
+    var activeOuting = Boolean(opts.activeOuting);
+    var previousFix = opts.previousFix || null;
+    var resolvedNowMs = resolveNowMs(nowMs);
+
+    if (!fix || !isValidLatLon(fix.latitude, fix.longitude)) {
+      return {
+        hasCoords: false,
+        latitude: null,
+        longitude: null,
+        accuracyMeters: null,
+        altitude: null,
+        heading: null,
+        speed: null,
+        gpsStatus: geoSupported ? 'unavailable' : 'unsupported',
+        gpsError: geoSupported ? 'No GPS fix available at tap' : 'Geolocation unsupported',
+        gpsProvenance: {
+          source: geoSupported ? 'unavailable' : 'unsupported',
+          quality: 'unavailable',
+          isCached: false,
+          isStale: false,
+          fixTimestamp: null,
+          ageMs: null,
+          accuracyMeters: null,
+          reportedSpeedMps: null,
+          speedSource: 'unknown',
+          estimatedDisplacementMeters: null,
+          effectiveUncertaintyMeters: null,
+          reason: geoSupported ? 'no_fix_available' : 'geolocation_unsupported'
+        }
+      };
+    }
+
+    var lat = Number(fix.latitude);
+    var lon = Number(fix.longitude);
+    var altitude = toFiniteNumberOrNull(fix.altitude);
+    var heading = toFiniteNumberOrNull(fix.heading);
+    var fixTs = Number(fix.timestamp) || resolvedNowMs;
+    var ageMs = Math.max(0, resolvedNowMs - fixTs);
+    var rawAcc = toFiniteNumberOrNull(fix.accuracyMeters);
+    var acc = rawAcc !== null ? Math.max(0, rawAcc) : null;
+
+    var reportedSpeedMps = null;
+    var effectiveSpeedMps = GPS_VALIDITY_RULES.UNKNOWN_SPEED_ASSUMED_MPS;
+    var speedSource = 'unknown';
+
+    var rawSpeed = toFiniteNumberOrNull(fix.speed);
+    if (rawSpeed !== null && rawSpeed >= 0) {
+      reportedSpeedMps = rawSpeed;
+      effectiveSpeedMps = rawSpeed;
+      speedSource = 'reported';
+    } else if (previousFix && isValidLatLon(previousFix.latitude, previousFix.longitude)) {
+      var prevTs = toFiniteNumberOrNull(previousFix.timestamp);
+      if (prevTs !== null) {
+        var dtMs = fixTs - prevTs;
+        if (dtMs >= 1000 && dtMs <= 60000) {
+          var distMeters = haversineMiles(previousFix.latitude, previousFix.longitude, lat, lon) * METERS_PER_MILE;
+          if (Number.isFinite(distMeters)) {
+            reportedSpeedMps = null;
+            effectiveSpeedMps = distMeters / (dtMs / 1000);
+            speedSource = 'track_derived';
+          }
+        }
+      }
+    }
+
+    var estimatedDisplacementMeters = Math.round((ageMs / 1000) * effectiveSpeedMps * 100) / 100;
+    var effectiveUncertaintyMeters = Math.round(((acc !== null ? acc : 0) + estimatedDisplacementMeters) * 100) / 100;
+
+    if (
+      ageMs <= GPS_VALIDITY_RULES.FRESH_MAX_AGE_MS &&
+      (acc === null || acc <= GPS_VALIDITY_RULES.FRESH_MAX_ACCURACY_METERS) &&
+      estimatedDisplacementMeters <= GPS_VALIDITY_RULES.FRESH_MAX_DISPLACEMENT_METERS &&
+      effectiveUncertaintyMeters <= GPS_VALIDITY_RULES.FRESH_MAX_UNCERTAINTY_METERS
+    ) {
+      return {
+        hasCoords: true,
+        latitude: lat,
+        longitude: lon,
+        accuracyMeters: acc,
+        altitude: altitude,
+        heading: heading,
+        speed: reportedSpeedMps,
+        gpsStatus: 'ok',
+        gpsError: null,
+        gpsProvenance: {
+          source: activeOuting ? 'active_outing_tracker' : 'recent_fix',
+          quality: 'current',
+          isCached: false,
+          isStale: false,
+          fixTimestamp: fixTs,
+          ageMs: ageMs,
+          accuracyMeters: acc,
+          reportedSpeedMps: reportedSpeedMps,
+          speedSource: speedSource,
+          estimatedDisplacementMeters: estimatedDisplacementMeters,
+          effectiveUncertaintyMeters: effectiveUncertaintyMeters
+        }
+      };
+    }
+
+    var maxAge;
+    var maxDisp;
+    var regime;
+    if (speedSource !== 'unknown' && effectiveSpeedMps <= GPS_VALIDITY_RULES.STATIONARY_SPEED_MPS) {
+      maxAge = GPS_VALIDITY_RULES.STATIONARY_MAX_AGE_MS;
+      maxDisp = GPS_VALIDITY_RULES.STATIONARY_MAX_DISPLACEMENT_METERS;
+      regime = 'stationary';
+    } else if (speedSource !== 'unknown' && effectiveSpeedMps <= GPS_VALIDITY_RULES.WALKING_SPEED_MPS) {
+      maxAge = GPS_VALIDITY_RULES.WALKING_MAX_AGE_MS;
+      maxDisp = GPS_VALIDITY_RULES.WALKING_MAX_DISPLACEMENT_METERS;
+      regime = 'walking';
+    } else if (speedSource !== 'unknown') {
+      maxAge = GPS_VALIDITY_RULES.DRIVING_MAX_AGE_MS;
+      maxDisp = GPS_VALIDITY_RULES.DRIVING_MAX_DISPLACEMENT_METERS;
+      regime = 'driving';
+    } else {
+      maxAge = GPS_VALIDITY_RULES.UNKNOWN_SPEED_MAX_AGE_MS;
+      maxDisp = GPS_VALIDITY_RULES.UNKNOWN_SPEED_MAX_DISPLACEMENT_METERS;
+      regime = 'unknown_movement';
+    }
+
+    if (
+      (acc === null || acc <= GPS_VALIDITY_RULES.MAX_ACCEPTABLE_ACCURACY_METERS) &&
+      effectiveUncertaintyMeters <= GPS_VALIDITY_RULES.MAX_ACCEPTABLE_UNCERTAINTY_METERS &&
+      ageMs <= maxAge &&
+      estimatedDisplacementMeters <= maxDisp
+    ) {
+      return {
+        hasCoords: true,
+        latitude: lat,
+        longitude: lon,
+        accuracyMeters: acc,
+        altitude: altitude,
+        heading: heading,
+        speed: reportedSpeedMps,
+        gpsStatus: 'cached_recent',
+        gpsError: null,
+        gpsProvenance: {
+          source: 'cached_tracker_fix',
+          quality: 'recent_cached',
+          movementRegime: regime,
+          isCached: true,
+          isStale: false,
+          fixTimestamp: fixTs,
+          ageMs: ageMs,
+          accuracyMeters: acc,
+          reportedSpeedMps: reportedSpeedMps,
+          speedSource: speedSource,
+          estimatedDisplacementMeters: estimatedDisplacementMeters,
+          effectiveUncertaintyMeters: effectiveUncertaintyMeters
+        }
+      };
+    }
+
+    var reason;
+    if (acc !== null && acc > GPS_VALIDITY_RULES.MAX_ACCEPTABLE_ACCURACY_METERS) {
+      reason = 'accuracy_too_low';
+    } else if (regime === 'driving' && estimatedDisplacementMeters > maxDisp) {
+      reason = 'driving_displacement_exceeded';
+    } else if (ageMs > maxAge) {
+      reason = 'fix_stale_for_movement';
+    } else if (estimatedDisplacementMeters > maxDisp) {
+      reason = 'displacement_exceeded_for_movement';
+    } else if (effectiveUncertaintyMeters > GPS_VALIDITY_RULES.MAX_ACCEPTABLE_UNCERTAINTY_METERS) {
+      reason = 'uncertainty_too_high';
+    } else {
+      reason = 'fix_stale_for_movement';
+    }
+
+    return {
+      hasCoords: false,
+      latitude: null,
+      longitude: null,
+      accuracyMeters: null,
+      altitude: null,
+      heading: null,
+      speed: null,
+      gpsStatus: geoSupported ? 'unavailable' : 'unsupported',
+      gpsError: 'GPS fix too stale or uncertain for reliable location',
+      gpsProvenance: {
+        source: 'rejected_stale_or_low_quality',
+        quality: 'unavailable',
+        isCached: false,
+        isStale: true,
+        fixTimestamp: fixTs,
+        ageMs: ageMs,
+        accuracyMeters: acc,
+        reportedSpeedMps: reportedSpeedMps,
+        speedSource: speedSource,
+        estimatedDisplacementMeters: estimatedDisplacementMeters,
+        effectiveUncertaintyMeters: effectiveUncertaintyMeters,
+        reason: reason
+      }
+    };
+  }
+
+  /**
+   * Determine whether an observation carries trustworthy coordinates for geographic
+   * inference and area matching (rejects cached_stale, unavailable, or low-accuracy coords).
+   * @param {Object|null} obs
+   * @returns {boolean}
+   */
+  function hasTrustworthyLocation(obs) {
+    if (!obs || !isValidLatLon(obs.latitude, obs.longitude)) return false;
+    var status = obs.gpsStatus;
+    if (
+      status === 'cached_stale' ||
+      status === 'unavailable' ||
+      status === 'error' ||
+      status === 'unsupported'
+    ) {
+      return false;
+    }
+    var prov = obs.gpsProvenance;
+    if (
+      prov &&
+      (prov.isStale === true || prov.quality === 'unavailable' || prov.quality === 'low')
+    ) {
+      return false;
+    }
+    var acc = toFiniteNumberOrNull(obs.accuracyMeters);
+    if (acc !== null && acc > GPS_VALIDITY_RULES.TRUSTWORTHY_OBS_MAX_ACCURACY_METERS) {
+      return false;
+    }
+    return true;
+  }
+
   function findMatchingAreaByCoords(areas, lat, lon) {
     if (!isFiniteCoord(lat) || !isFiniteCoord(lon) || !Array.isArray(areas)) return null;
     var matches = [];
@@ -400,7 +687,7 @@
     for (var k = 0; k < recentObservations.length; k++) {
       var obs = recentObservations[k];
       if (isDeletedObservation(obs)) continue;
-      if (!isFiniteCoord(obs.latitude) || !isFiniteCoord(obs.longitude)) continue;
+      if (!hasTrustworthyLocation(obs)) continue;
       var ts = parseObservationTimestamp(obs);
       if (!Number.isFinite(ts) || ts < recentCutoff || ts > maxTs) continue;
       if (ts > bestTs) {
@@ -444,7 +731,7 @@
     var trip = lookupInMap(tripsById, tripKey);
     if (trip && trip.areaId === area.id) return true;
 
-    var hasObsCoords = isFiniteCoord(obs.latitude) && isFiniteCoord(obs.longitude);
+    var hasObsCoords = hasTrustworthyLocation(obs);
     if (hasObsCoords && isFiniteCoord(area.lat) && isFiniteCoord(area.lon)) {
       var radius = Number(area.radiusMiles);
       if (Number.isFinite(radius) && radius > 0) {
@@ -1297,13 +1584,17 @@
     }
 
     return {
+      MODULE_VERSION: MODULE_VERSION,
       DEFAULT_RANKING_WEIGHTS: DEFAULT_RANKING_WEIGHTS,
+      GPS_VALIDITY_RULES: GPS_VALIDITY_RULES,
       formatLocalMonthDay: formatLocalMonthDay,
       formatLocalDateKey: formatLocalDateKey,
       isMonthDayInRange: isMonthDayInRange,
       rangeSpanDays: rangeSpanDays,
       resolveSeasonalProfile: withCatalog(resolveSeasonalProfile),
       haversineMiles: haversineMiles,
+      evaluateQuickMarkerGpsFix: evaluateQuickMarkerGpsFix,
+      hasTrustworthyLocation: hasTrustworthyLocation,
       resolveEffectiveArea: withCatalog(resolveEffectiveArea),
       matchObservationToArea: matchObservationToArea,
       prepareAdaptiveObservations: withCatalog(prepareAdaptiveObservations),
@@ -1314,13 +1605,17 @@
   }
 
   return {
+    MODULE_VERSION: MODULE_VERSION,
     DEFAULT_RANKING_WEIGHTS: DEFAULT_RANKING_WEIGHTS,
+    GPS_VALIDITY_RULES: GPS_VALIDITY_RULES,
     formatLocalMonthDay: formatLocalMonthDay,
     formatLocalDateKey: formatLocalDateKey,
     isMonthDayInRange: isMonthDayInRange,
     rangeSpanDays: rangeSpanDays,
     resolveSeasonalProfile: resolveSeasonalProfile,
     haversineMiles: haversineMiles,
+    evaluateQuickMarkerGpsFix: evaluateQuickMarkerGpsFix,
+    hasTrustworthyLocation: hasTrustworthyLocation,
     resolveEffectiveArea: resolveEffectiveArea,
     matchObservationToArea: matchObservationToArea,
     prepareAdaptiveObservations: prepareAdaptiveObservations,

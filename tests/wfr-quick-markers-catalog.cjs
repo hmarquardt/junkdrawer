@@ -9,12 +9,15 @@ const vm = require('node:vm');
 const catalogPath = path.resolve(__dirname, '..', 'wfr-quick-markers-catalog.js');
 const catalog = require(catalogPath);
 
+assert.equal(catalog.MODULE_VERSION, '2026.12.13.2', 'MODULE_VERSION must match expected release version');
+
 // 1. UMD browser global check (window/globalThis)
 {
   const sandbox = { self: {} };
   sandbox.globalThis = sandbox;
   vm.runInNewContext(fs.readFileSync(catalogPath, 'utf8'), sandbox);
   assert.ok(sandbox.self.WFRQuickMarkersCatalog, 'UMD should attach WFRQuickMarkersCatalog to self in browser mode');
+  assert.equal(sandbox.self.WFRQuickMarkersCatalog.MODULE_VERSION, '2026.12.13.2', 'Browser UMD export should expose MODULE_VERSION');
   assert.equal(
     sandbox.self.WFRQuickMarkersCatalog.CATALOG.length,
     catalog.CATALOG.length,
@@ -309,4 +312,22 @@ for (const mId of catalog.GENERAL_FALLBACK_MARKERS) {
   assert.equal(def2.manualIds.length, 6);
 }
 
-console.log(`PASS: WFRQuickMarkersCatalog tests passed (${catalog.CATALOG.length} catalog entries, ${Object.keys(catalog.ICONS).length} SVG icons, normalization, and config checks).`);
+// 11. Cross-file version compatibility sync check
+{
+  const repoRoot = path.resolve(__dirname, '..');
+  const expectedVer = catalog.MODULE_VERSION;
+  const engine = require('../wfr-quick-markers-engine.js');
+  const htmlText = fs.readFileSync(path.join(repoRoot, 'wildlife-field-recorder.html'), 'utf8');
+  const swText = fs.readFileSync(path.join(repoRoot, 'wfr-sw.js'), 'utf8');
+  const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'junk-drawer.json'), 'utf8'));
+
+  assert.equal(engine.MODULE_VERSION, expectedVer, 'engine MODULE_VERSION mismatch');
+  assert.match(htmlText, new RegExp(`const APP_VERSION = '${expectedVer.replace(/\./g, '\\.')}';`), 'HTML APP_VERSION mismatch');
+  assert.match(htmlText, new RegExp(`data-deploy-version="${expectedVer.replace(/\./g, '\\.')}"`), 'HTML deploy footer version mismatch');
+  assert.match(htmlText, new RegExp(`wfr-quick-markers-catalog\\.js\\?v=${expectedVer.replace(/\./g, '\\.')}`), 'HTML catalog script cache-bust version mismatch');
+  assert.match(htmlText, new RegExp(`wfr-quick-markers-engine\\.js\\?v=${expectedVer.replace(/\./g, '\\.')}`), 'HTML engine script cache-bust version mismatch');
+  assert.match(swText, new RegExp(`WFR_CACHE_VERSION\\s*=\\s*'${expectedVer.replace(/\./g, '\\.')}'`), 'wfr-sw.js cache version mismatch');
+  assert.equal(manifest.pages['wildlife-field-recorder.html'].version, expectedVer, 'junk-drawer.json version mismatch');
+}
+
+console.log(`PASS: WFRQuickMarkersCatalog tests passed (${catalog.CATALOG.length} catalog entries, ${Object.keys(catalog.ICONS).length} SVG icons, normalization, config, and version sync checks).`);
