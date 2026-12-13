@@ -9,7 +9,9 @@ const vm = require('node:vm');
 const catalogPath = path.resolve(__dirname, '..', 'wfr-quick-markers-catalog.js');
 const catalog = require(catalogPath);
 
-assert.equal(catalog.MODULE_VERSION, '2026.12.13.2', 'MODULE_VERSION must match expected release version');
+assert.equal(catalog.MODULE_VERSION, '2026.12.13.3', 'MODULE_VERSION must match expected release version');
+assert.equal(catalog.DEFAULT_BUTTON_COUNT, 6, 'DEFAULT_BUTTON_COUNT must be 6');
+assert.equal(catalog.MAX_BUTTON_COUNT, 12, 'MAX_BUTTON_COUNT must be 12');
 
 // 1. UMD browser global check (window/globalThis)
 {
@@ -17,7 +19,9 @@ assert.equal(catalog.MODULE_VERSION, '2026.12.13.2', 'MODULE_VERSION must match 
   sandbox.globalThis = sandbox;
   vm.runInNewContext(fs.readFileSync(catalogPath, 'utf8'), sandbox);
   assert.ok(sandbox.self.WFRQuickMarkersCatalog, 'UMD should attach WFRQuickMarkersCatalog to self in browser mode');
-  assert.equal(sandbox.self.WFRQuickMarkersCatalog.MODULE_VERSION, '2026.12.13.2', 'Browser UMD export should expose MODULE_VERSION');
+  assert.equal(sandbox.self.WFRQuickMarkersCatalog.MODULE_VERSION, '2026.12.13.3', 'Browser UMD export should expose MODULE_VERSION');
+  assert.equal(sandbox.self.WFRQuickMarkersCatalog.DEFAULT_BUTTON_COUNT, 6, 'Browser UMD export should expose DEFAULT_BUTTON_COUNT');
+  assert.equal(sandbox.self.WFRQuickMarkersCatalog.MAX_BUTTON_COUNT, 12, 'Browser UMD export should expose MAX_BUTTON_COUNT');
   assert.equal(
     sandbox.self.WFRQuickMarkersCatalog.CATALOG.length,
     catalog.CATALOG.length,
@@ -299,10 +303,13 @@ for (const mId of catalog.GENERAL_FALLBACK_MARKERS) {
     encounterDistanceMiles: 200
   });
   assert.equal(normHigh.mode, 'seasonal');
-  assert.equal(normHigh.buttonCount, 9);
+  assert.equal(normHigh.buttonCount, 12);
   assert.equal(normHigh.lookbackDays, 90);
   assert.equal(normHigh.encounterWindowMinutes, 240);
   assert.equal(normHigh.encounterDistanceMiles, 50);
+
+  const normNine = catalog.normalizeConfig({ buttonCount: 9 });
+  assert.equal(normNine.buttonCount, 9);
 
   // Mutations on returned config do not mutate defaults
   def.areas[0].name = 'Modified';

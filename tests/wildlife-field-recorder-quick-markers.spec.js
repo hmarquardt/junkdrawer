@@ -978,16 +978,16 @@ test.describe('Quick Markers — Profile Modes & Configuration UI', () => {
     await page.locator(`button[data-qm-restore-excluded="${excludedKey}"]`).click();
     await expect(page.locator(`button[data-qm-restore-excluded="${excludedKey}"]`)).toHaveCount(0);
 
-    // Button count stepper 1..9 + layout preview check (await each async re-render)
-    for (let n = 7; n <= 9; n++) {
+    // Button count stepper 1..12 + layout preview check (await each async re-render)
+    for (let n = 7; n <= 12; n++) {
       await page.click('#qm-cfg-count-inc');
       await expect(page.locator('#qm-cfg-count-val')).toHaveText(String(n));
     }
     await expect(page.locator('#qm-cfg-count-inc')).toBeDisabled();
-    await expect(page.locator('#qm-cfg-preview .qm-preview-chip')).toHaveCount(9);
-    await expect(page.locator('#qm-grid button.qm-btn')).toHaveCount(9);
+    await expect(page.locator('#qm-cfg-preview .qm-preview-chip')).toHaveCount(12);
+    await expect(page.locator('#qm-grid button.qm-btn')).toHaveCount(12);
 
-    for (let n = 8; n >= 1; n--) {
+    for (let n = 11; n >= 1; n--) {
       await page.click('#qm-cfg-count-dec');
       await expect(page.locator('#qm-cfg-count-val')).toHaveText(String(n));
     }

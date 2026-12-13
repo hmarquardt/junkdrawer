@@ -7,7 +7,9 @@
 })(typeof self !== 'undefined' ? self : globalThis, function () {
   'use strict';
 
-  var MODULE_VERSION = '2026.12.13.2';
+  var MODULE_VERSION = '2026.12.13.3';
+  var DEFAULT_BUTTON_COUNT = 6;
+  var MAX_BUTTON_COUNT = 12;
 
   var VALID_WILDLIFE_CATEGORIES = {
     bird: true,
@@ -1374,7 +1376,7 @@
 
     var buttonCountNum = Number(raw.buttonCount);
     var buttonCount = Number.isFinite(buttonCountNum)
-      ? Math.min(9, Math.max(1, Math.round(buttonCountNum)))
+      ? Math.min(MAX_BUTTON_COUNT, Math.max(1, Math.round(buttonCountNum)))
       : defaults.buttonCount;
 
     var lookbackNum = Number(raw.lookbackDays);
@@ -1428,6 +1430,8 @@
 
   return {
     MODULE_VERSION: MODULE_VERSION,
+    DEFAULT_BUTTON_COUNT: DEFAULT_BUTTON_COUNT,
+    MAX_BUTTON_COUNT: MAX_BUTTON_COUNT,
     CATALOG: CATALOG,
     CATALOG_BY_ID: CATALOG_BY_ID,
     ICONS: ICONS,

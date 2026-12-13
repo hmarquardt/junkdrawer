@@ -13,7 +13,7 @@
 })(typeof self !== 'undefined' ? self : globalThis, function (Catalog) {
   'use strict';
 
-  var MODULE_VERSION = '2026.12.13.2';
+  var MODULE_VERSION = '2026.12.13.3';
 
   var MS_PER_MINUTE = 60000;
   var MS_PER_HOUR = 3600000;
@@ -121,7 +121,7 @@
     if (!Number.isFinite(num)) return 6;
     var rounded = Math.round(num);
     if (rounded < 1) return 1;
-    if (rounded > 9) return 9;
+    if (rounded > 12) return 12;
     return rounded;
   }
 

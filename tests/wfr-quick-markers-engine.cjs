@@ -147,9 +147,9 @@ function test(name, fn) {
 // 1. Constants & Calendar / Seasonal Profile Tests
 // ---------------------------------------------------------------------------
 test('MODULE_VERSION and GPS_VALIDITY_RULES match specification', () => {
-  assert.equal(Engine.MODULE_VERSION, '2026.12.13.2');
+  assert.equal(Engine.MODULE_VERSION, '2026.12.13.3');
   const inst = Engine.createEngine({ catalog: TestCatalog });
-  assert.equal(inst.MODULE_VERSION, '2026.12.13.2');
+  assert.equal(inst.MODULE_VERSION, '2026.12.13.3');
   assert.equal(typeof inst.evaluateQuickMarkerGpsFix, 'function');
   assert.equal(typeof inst.hasTrustworthyLocation, 'function');
   assert.equal(Engine.GPS_VALIDITY_RULES.FRESH_MAX_AGE_MS, 15000);
@@ -629,7 +629,7 @@ test('resolveQuickMarkers honors pinned Tier 1, excluded suppression, global fal
   assert.equal(mixedRes.diagnostics.candidateCount, 3);
 });
 
-test('Manual mode uses exact manualIds with no auto-backfill when empty, and buttonCount clamps 1..9', () => {
+test('Manual mode uses exact manualIds with no auto-backfill when empty, and buttonCount clamps 1..12', () => {
   const nowMs = localTimestamp(2026, 12, 20, 12, 0);
   const emptyManual = Engine.resolveQuickMarkers({
     mode: 'manual',
@@ -643,13 +643,22 @@ test('Manual mode uses exact manualIds with no auto-backfill when empty, and but
   const manualThree = Engine.resolveQuickMarkers({
     mode: 'manual',
     manualIds: ['bald_eagle', 'broad_eagle', 'bald_eagle', 'white_tailed_deer'],
-    buttonCount: 15, // clamped to 9
+    buttonCount: 15, // clamped to 12
     nowMs,
     catalog: TestCatalog
   });
-  assert.equal(manualThree.buttonCount, 9);
+  assert.equal(manualThree.buttonCount, 12);
   assert.equal(manualThree.markers.length, 3);
   assert.deepEqual(manualThree.markers.map(m => m.id), ['bald_eagle', 'broad_eagle', 'white_tailed_deer']);
+
+  const manualNine = Engine.resolveQuickMarkers({
+    mode: 'manual',
+    manualIds: ['bald_eagle', 'broad_eagle'],
+    buttonCount: 9,
+    nowMs,
+    catalog: TestCatalog
+  });
+  assert.equal(manualNine.buttonCount, 9);
 
   const minClamp = Engine.resolveQuickMarkers({
     mode: 'seasonal',
@@ -690,6 +699,113 @@ test('stabilizeSlotPositions keeps retained markers at their prior slot indices 
     ['species:a', 'species:x', 'species:c', 'species:d', 'species:y', 'species:f']
   );
   assert.deepEqual(stabilized.map(m => m.slotIndex), [0, 1, 2, 3, 4, 5]);
+});
+
+test('12-marker resolution (Adaptive, Seasonal, Manual) and slot stability for 6->12, 12->6, and inter-outing 12-slot updates', () => {
+  const nowMs = localTimestamp(2026, 12, 20, 12, 0);
+
+  // 6 -> 12 preserves slots 0..5 in place and appends new markers into 6..11
+  const sixPrev = ['species:a', 'species:b', 'species:c', 'species:d', 'species:e', 'species:f'];
+  const twelveInput = [
+    { id: 'g', canonicalKey: 'species:g' },
+    { id: 'f', canonicalKey: 'species:f' },
+    { id: 'h', canonicalKey: 'species:h' },
+    { id: 'e', canonicalKey: 'species:e' },
+    { id: 'i', canonicalKey: 'species:i' },
+    { id: 'd', canonicalKey: 'species:d' },
+    { id: 'j', canonicalKey: 'species:j' },
+    { id: 'c', canonicalKey: 'species:c' },
+    { id: 'k', canonicalKey: 'species:k' },
+    { id: 'b', canonicalKey: 'species:b' },
+    { id: 'l', canonicalKey: 'species:l' },
+    { id: 'a', canonicalKey: 'species:a' }
+  ];
+  const expanded = Engine.stabilizeSlotPositions(twelveInput, sixPrev, 12);
+  assert.equal(expanded.length, 12);
+  assert.deepEqual(expanded.slice(0, 6).map(m => m.canonicalKey), sixPrev);
+  assert.deepEqual(
+    expanded.slice(6).map(m => m.canonicalKey),
+    ['species:g', 'species:h', 'species:i', 'species:j', 'species:k', 'species:l']
+  );
+  assert.deepEqual(expanded.map(m => m.slotIndex), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+
+  // 12 -> 6 preserves retained markers within slots 0..5 in place
+  const twelvePrev = expanded.map(m => m.canonicalKey);
+  const sixSubset = [
+    { id: 'd', canonicalKey: 'species:d' },
+    { id: 'a', canonicalKey: 'species:a' },
+    { id: 'z', canonicalKey: 'species:z' },
+    { id: 'c', canonicalKey: 'species:c' },
+    { id: 'f', canonicalKey: 'species:f' },
+    { id: 'b', canonicalKey: 'species:b' }
+  ];
+  const shrunk = Engine.stabilizeSlotPositions(sixSubset, twelvePrev, 6);
+  assert.equal(shrunk.length, 6);
+  assert.deepEqual(
+    shrunk.map(m => m.canonicalKey),
+    ['species:a', 'species:b', 'species:c', 'species:d', 'species:z', 'species:f']
+  );
+  assert.deepEqual(shrunk.map(m => m.slotIndex), [0, 1, 2, 3, 4, 5]);
+
+  // Inter-outing 12-slot stabilization keeps retained slots fixed when others drop out
+  const nextTwelve = expanded
+    .filter(m => m.id !== 'c' && m.id !== 'j')
+    .concat([
+      { id: 'm', canonicalKey: 'species:m' },
+      { id: 'n', canonicalKey: 'species:n' }
+    ]);
+  const interOuting = Engine.stabilizeSlotPositions(nextTwelve, twelvePrev, 12);
+  assert.equal(interOuting.length, 12);
+  assert.equal(interOuting[0].canonicalKey, 'species:a');
+  assert.equal(interOuting[2].canonicalKey, 'species:m');
+  assert.equal(interOuting[5].canonicalKey, 'species:f');
+  assert.equal(interOuting[9].canonicalKey, 'species:n');
+  assert.equal(interOuting[11].canonicalKey, 'species:l');
+
+  // Adaptive, Seasonal, and Manual modes with 12 markers using TEST_MARKERS
+  const expandedTestCatalog = Object.assign({}, TestCatalog, {
+    GENERAL_FALLBACK_MARKERS: TEST_MARKERS.slice(0, 13).map(m => m.id)
+  });
+
+  const adaptive12 = Engine.resolveQuickMarkers({
+    mode: 'adaptive',
+    buttonCount: 12,
+    nowMs,
+    areas: TEST_AREAS,
+    selectedAreaId: 'gibson_lake',
+    profiles: TEST_PROFILES,
+    localObservations: [],
+    catalog: expandedTestCatalog
+  });
+  assert.equal(adaptive12.buttonCount, 12);
+  assert.equal(adaptive12.markers.length, 12);
+  assert.equal(new Set(adaptive12.markers.map(m => m.canonicalKey)).size, 12);
+
+  const seasonal12 = Engine.resolveQuickMarkers({
+    mode: 'seasonal',
+    buttonCount: 12,
+    nowMs,
+    areas: TEST_AREAS,
+    selectedAreaId: 'gibson_lake',
+    profiles: TEST_PROFILES,
+    catalog: expandedTestCatalog
+  });
+  assert.equal(seasonal12.buttonCount, 12);
+  assert.equal(seasonal12.markers.length, 12);
+  assert.equal(new Set(seasonal12.markers.map(m => m.canonicalKey)).size, 12);
+
+  const manualIds12 = TEST_MARKERS.slice(0, 12).map(m => m.id);
+  const manual12 = Engine.resolveQuickMarkers({
+    mode: 'manual',
+    buttonCount: 12,
+    manualIds: manualIds12,
+    nowMs,
+    catalog: expandedTestCatalog
+  });
+  assert.equal(manual12.buttonCount, 12);
+  assert.equal(manual12.markers.length, 12);
+  assert.equal(new Set(manual12.markers.map(m => m.canonicalKey)).size, 12);
+  assert.deepEqual(manual12.markers.map(m => m.id), manualIds12);
 });
 
 // ---------------------------------------------------------------------------
@@ -749,6 +865,39 @@ if (fs.existsSync(catalogPath)) {
     assert.equal(cfgRes.markers.length, 6);
     assert.equal(cfgRes.markers[0].canonicalKey, 'custom:bobcat');
     assert.equal(cfgRes.markers[0].sourceTier, 'pinned');
+
+    // Verify 12-marker resolution with RealCatalog (GENERAL_FALLBACK_MARKERS has 13 entries)
+    assert(RealCatalog.GENERAL_FALLBACK_MARKERS.length >= 12);
+    const realAdaptive12 = Engine.resolveQuickMarkers({
+      mode: 'adaptive',
+      buttonCount: 12,
+      nowMs,
+      localObservations: []
+    });
+    assert.equal(realAdaptive12.buttonCount, 12);
+    assert.equal(realAdaptive12.markers.length, 12);
+    assert.equal(new Set(realAdaptive12.markers.map(m => m.canonicalKey)).size, 12);
+
+    const realSeasonal12 = Engine.resolveQuickMarkers({
+      mode: 'seasonal',
+      buttonCount: 12,
+      nowMs
+    });
+    assert.equal(realSeasonal12.buttonCount, 12);
+    assert.equal(realSeasonal12.markers.length, 12);
+    assert.equal(new Set(realSeasonal12.markers.map(m => m.canonicalKey)).size, 12);
+
+    const realManualIds12 = RealCatalog.GENERAL_FALLBACK_MARKERS.slice(0, 12);
+    const realManual12 = Engine.resolveQuickMarkers({
+      mode: 'manual',
+      buttonCount: 12,
+      manualIds: realManualIds12,
+      nowMs
+    });
+    assert.equal(realManual12.buttonCount, 12);
+    assert.equal(realManual12.markers.length, 12);
+    assert.equal(new Set(realManual12.markers.map(m => m.canonicalKey)).size, 12);
+    assert.deepEqual(realManual12.markers.map(m => m.id), realManualIds12);
   });
 }
 

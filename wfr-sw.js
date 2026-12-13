@@ -1,7 +1,7 @@
 // File-scoped Service Worker for Wildlife Field Recorder.
 // Caches only the WFR app shell and pinned runtime libraries so offline reload works
 // without interfering with other Junkdrawer apps on the shared GitHub Pages origin.
-const WFR_CACHE_VERSION = '2026.12.13.2';
+const WFR_CACHE_VERSION = '2026.12.13.3';
 const SHELL_CACHE = 'junkdrawer-wfr-shell-' + WFR_CACHE_VERSION;
 const SHELL_FILES = [
   './wildlife-field-recorder.html',
