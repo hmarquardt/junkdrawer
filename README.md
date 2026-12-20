@@ -2,7 +2,7 @@
 
 A GitHub Pages collection of standalone, single-file browser apps and experiments.
 
-Most pages in this repo are intentionally self-contained: one `.html` file with inline HTML, CSS, and JavaScript. There is no build step and no backend for the base apps. The homepage discovers pages in the repository and uses `junk-drawer.json` to show nicer titles, descriptions, emoji, and hidden/private entries.
+Most pages in this repo are intentionally self-contained: one `.html` file with inline HTML, CSS, and JavaScript. There is no build step and no backend for the base apps. The homepage discovers pages in the repository and uses `junk-drawer.json` to curate the Showcase and enrich the searchable catalog.
 
 ## Current Apps
 
@@ -21,7 +21,7 @@ Most pages in this repo are intentionally self-contained: one `.html` file with 
 
 ## How The Homepage Works
 
-`index.html` is the landing page. It uses the public GitHub repository API to inspect the repo contents and discover `.html` files. Because GitHub Pages is static hosting, browser JavaScript cannot simply list files from the server directory, so the GitHub API is used instead.
+`index.html` features selected projects in the Showcase and lists all discoverable projects in the Complete Drawer. It discovers HTML files through the GitHub repository tree, falls back to directory traversal if GitHub truncates the tree, and merges discovered paths with the deployed manifest. During an API outage, the homepage uses the most recent cached discovery for up to seven days or falls back to manifest entries. Refresh skips the ten-minute freshness window.
 
 The homepage then reads `junk-drawer.json` for display metadata:
 
@@ -31,7 +31,8 @@ The homepage then reads `junk-drawer.json` for display metadata:
     "crypto-mood-ring.html": {
       "title": "Crypto Mood Ring",
       "description": "Local-first crypto dashboard for market ticks, RSS news, and optional LLM vibes.",
-      "emoji": "₿"
+      "emoji": "₿",
+      "categories": ["Data & Research", "AI & Agents"]
     },
     "private-test.html": {
       "hide": true
@@ -46,10 +47,15 @@ Supported metadata fields:
 |---|---|
 | `title` | Display name for the page card. |
 | `description` | Short explanation shown under the title. |
-| `emoji` | Visual marker for the card. |
-| `hide` | If `true`, the page is not shown on the homepage. |
+| `emoji`, `accent` | Existing display metadata retained for compatibility. |
+| `version` | Deployment footer version in `YYYY.MM.DD.N` format, used for Recently updated. |
+| `categories` | Array of catalog category labels. The first label is primary. Multiple selected categories match any of those labels. |
+| `featured` | Set to `true` to include a public entry in the Showcase. |
+| `featuredOrder` | Numeric order, from lowest to highest. Ties and unordered projects sort by title. |
+| `artwork`, `artworkAlt` | Repository-relative raster artwork below `assets/` and its alt text. |
+| `hide`, `hidden`, `private` | Set any of these to `true` to keep an entry out of the locked catalog. The Showcase and Surprise me always use public entries. Anyone with a GitHub Pages URL can still open its page. |
 
-If a page has no metadata, the homepage falls back to a readable title generated from the file name.
+Automatically discovered pages can appear without a manifest entry. They use a title generated from the filename and appear under Unsorted until categorized. Favorites retain their existing browser storage key. Run the homepage regression suite with `npx playwright test tests/homepage.spec.js` after installing `@playwright/test` and Chrome.
 
 ## Project Direction
 
@@ -138,7 +144,9 @@ Important limitations:
 - WebSocket market feeds can fail because of region, network, VPN, firewall, or browser policy.
 - OpenAI API keys used in the browser are visible to that browser session and should be treated carefully.
 
-## Analytics Lite
+## Analytics
+
+The homepage uses the registered CFLab Analytics site on the production GitHub Pages origin and honors Do Not Track and Global Privacy Control.
 
 `analytics-lite.js` is the optional JunkStats browser tracking helper for standalone pages. It sends privacy-conscious pageview payloads to `https://lab.aismallbizguru.com/api/analytics/collect` without cookies, tokens, build tooling, or external dependencies.
 
