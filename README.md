@@ -6,6 +6,8 @@ Most pages in this repo are intentionally self-contained: one `.html` file with 
 
 ## Current Apps
 
+**The AI Footprint Is Not Fixed:** `ai-data-center-footprint.html` is a standalone, source-linked editorial and scenario lab covering data-center environmental impacts, community agreements, and operator efficiency. All scenario inputs remain in the browser tab; no API key, persistence or new service is required. Run `node tests/ai-data-center-footprint.cjs` for model and DOM-stub checks, and `npx playwright test tests/ai-data-center-footprint.spec.js` for browser checks. Rebuild its 1200×630 social card with `python tools/generate-ai-data-center-footprint-card.py` (Pillow and DejaVu fonts). It follows the existing GitHub Pages release/rollback procedure; Pages does not permit custom response headers.
+
 | App | File | Purpose |
 |---|---|---|
 | RWS Time Block Timer | `rwstime.html` | Countdown helper for timesheet blocks. |
