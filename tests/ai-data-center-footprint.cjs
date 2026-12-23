@@ -23,3 +23,20 @@ apply(presets.growth);assert.equal(el('demand').value,'200');assert.match(el('re
 el('mw').validity.valid=false;update();assert.ok(el('results').hidden);assert.match(el('error').textContent,/valid/);
 el('mw').validity.valid=true;apply();assert.equal(el('results').hidden,false);
 console.log('PASS: exact baseline and alternative, cost, water, break-even, rebound, water trade-off, zero factors, rendered rows, preset, invalid inputs and reset');
+const analytics=html.match(/<script data-site="([^"]+)">([\s\S]*?)<\/script>/);
+assert.ok(analytics);
+function analyticsRun(location,navigator={},window={}) {
+  const loaded=[];
+  const doc={currentScript:{dataset:{site:analytics[1]}},createElement:()=>({setAttribute(k,v){this[k]=v}}),head:{appendChild:s=>loaded.push(s)}};
+  vm.runInNewContext(analytics[2],{location,navigator,window,document:doc});
+  return loaded;
+}
+const production={protocol:'https:',hostname:'hmarquardt.github.io',pathname:'/junkdrawer/ai-data-center-footprint.html'};
+const loaded=analyticsRun(production);
+assert.equal(loaded.length,1);assert.equal(loaded[0]['data-site'],'as_i5CfW5DyIwS3Zd0prGvRkF');assert.equal(loaded[0].defer,true);
+assert.equal(analyticsRun({...production,hostname:'localhost'}).length,0);
+assert.equal(analyticsRun({...production,pathname:'/other/'}).length,0);
+assert.equal(analyticsRun(production,{doNotTrack:'1'}).length,0);
+assert.equal(analyticsRun(production,{globalPrivacyControl:true}).length,0);
+assert.equal(analyticsRun(production,{}, {doNotTrack:'1'}).length,0);
+console.log('PASS: production-only analytics, registered site, defer, DNT/GPC and unrelated project guards');
