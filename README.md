@@ -6,6 +6,8 @@ Most pages in this repo are intentionally self-contained: one `.html` file with 
 
 ## Current Apps
 
+**EditBench:** `editbench.html` is a standalone, local-first optical workbench for evaluating AI-generated image edits against a reference image and instruction. It supports SingleFile HTML, RFC 2557 MHTML, and manual multi-image imports (detached `DOMParser`, scripts stripped, remote URLs and active SVGs blocked), runs deterministic computer vision locally in a Web Worker (`$0.00`), and offers optional bring-your-own-key OpenRouter hybrid multimodal scoring defaulting to `openai/gpt-5.6-luna` (pairwise, `reasoning.max_tokens = 512`, RAM-only API key). Run `npx playwright test tests/editbench.spec.js` for browser tests, and rebuild its 1200×630 social card with `python3 tools/generate-editbench-card.py`.
+
 **The AI Footprint Is Not Fixed:** `ai-data-center-footprint.html` is a standalone, source-linked editorial and scenario lab covering data-center environmental impacts, community agreements, and operator efficiency. All scenario inputs remain in the browser tab; no API key, persistence or new service is required. Run `node tests/ai-data-center-footprint.cjs` for model and DOM-stub checks, and `npx playwright test tests/ai-data-center-footprint.spec.js` for browser checks. Rebuild its 1200×630 social card with `python tools/generate-ai-data-center-footprint-card.py` (Pillow and DejaVu fonts). It follows the existing GitHub Pages release/rollback procedure; Pages does not permit custom response headers.
 
 | App | File | Purpose |
