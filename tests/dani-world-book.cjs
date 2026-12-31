@@ -5,6 +5,7 @@ const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { launchManagedPlaywright } = require('./helpers/managed-playwright.cjs');
 const root = path.resolve(__dirname, '..');
 const server = http.createServer(async (req, res) => {
   const file = new URL(req.url, 'http://localhost').pathname.replace(/^\/junkdrawer\//, '');
@@ -19,7 +20,13 @@ async function run() {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = 'http://127.0.0.1:' + server.address().port + '/junkdrawer/';
   const url = base + 'dani-the-pimple-popper.html';
-  const browser = await chromium.launch({channel: 'chrome', args: ['--enable-unsafe-swiftshader']});
+  const managed = await launchManagedPlaywright(chromium, {
+    launchOptions: {channel: 'chrome', args: ['--enable-unsafe-swiftshader']},
+    tag: 'dani-world-book',
+    timeoutSeconds: 300,
+  });
+  managed.trackServer(server);
+  const browser = managed.browser;
   const errors = [], bookRequests = [];
   try {
     const context = await browser.newContext({viewport: {width: 1180, height: 900}});
@@ -449,6 +456,6 @@ async function run() {
     assert.deepEqual(errors, [], 'no console or page errors');
     console.log('Passed unified telemetry, metric definitions, record evaluation and tiers, Midnight Clinic migration and idempotency, daily and weekly determinism, challenge codes and result import, record book and trophy hub, legendary encounter records, certificates, daily checkpoints, gauntlet restrictions and staging, save recovery, 1.0 save migration, offline hub, mobile layout, WebGL2 and Canvas.');
     console.log('Frame timing (software renderer, DPR 3): base idle median ' + idle.median.toFixed(1) + ' ms / p95 ' + idle.p95.toFixed(1) + ' ms · legendary scan median ' + scanning.median.toFixed(1) + ' ms / p95 ' + scanning.p95.toFixed(1) + ' ms.');
-  } finally { await browser.close(); server.close(); }
+  } finally { await managed.close(); }
 }
 run().catch(error => { console.error(error); server.close(); process.exitCode = 1; });

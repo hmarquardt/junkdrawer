@@ -324,3 +324,13 @@ git push
 - [ ] Synchronize before publishing (`git-sync.sh pre-push` must exit 0 — see Git Synchronization)
 - [ ] Commit only the intended files with a brief, descriptive message
 - [ ] Push to remote, then confirm it landed (`git-sync.sh verify`)
+
+## Process & Resource Lifecycle Cleanup
+
+- Launch standalone Playwright/Puppeteer scripts through the shared `agent-procs` adapters (`tests/helpers/managed-playwright.cjs` for Playwright, `~/.local/share/agent-procs/adapters/puppeteer.mjs` for Puppeteer) or `agent-procs run --timeout <sec> -- <cmd>`. Never launch unmanaged headless browsers without `try/finally`, signal cleanup, and bounded shutdown.
+- Never start detached dev servers (`wrangler dev`, `astro preview`, `vite`, etc.) or build workers without tracking their PID/port and shutting them down before completing the task or leaving a worktree.
+- Use run-scoped temporary browser profiles inside `/tmp` and clean them up only after the owning process has exited. Never reuse or delete interactive user Chrome profiles.
+- Before ending any task that launched browsers, automation, dev servers, or build workers, run `agent-procs audit` (read-only) and verify zero task-owned processes or listening ports remain.
+- Never use `pkill`, `killall`, or broad process-name matching for cleanup — terminate only verified owned PIDs (or rely on the `agent-procs` supervisor for the current run).
+- Never modify, signal, or clean up resources merely discovered by `agent-procs audit` without explicit user authorization.
+- Full reusable instructions: `~/.local/share/agent-procs/docs/AGENT_RESOURCE_LIFECYCLE.md`.

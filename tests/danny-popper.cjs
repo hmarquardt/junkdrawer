@@ -4,6 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { launchManagedPlaywright } = require('./helpers/managed-playwright.cjs');
 const root = path.resolve(__dirname,'..');
 const server = http.createServer(async (req,res) => {
   const file = new URL(req.url,'http://localhost').pathname.replace(/^\/junkdrawer\//,'');
@@ -19,7 +20,9 @@ const server = http.createServer(async (req,res) => {
 async function run() {
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   const url='http://127.0.0.1:'+server.address().port+'/junkdrawer/dani-the-pimple-popper.html';
-  const browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']});
+  const managed=await launchManagedPlaywright(chromium,{launchOptions:{channel:'chrome',args:['--enable-unsafe-swiftshader']},tag:'danny-popper',timeoutSeconds:300});
+  managed.trackServer(server);
+  const browser=managed.browser;
   try {
     const errors=[];
     const context=await browser.newContext();
@@ -191,6 +194,6 @@ async function run() {
     await mobile.close();
     assert.deepEqual(errors,[]);
     console.log('Passed four chapters, four bosses, all modes, upgrades, score, achievements, offline, save migration and recovery, conflict protection, accessibility settings, touch, keyboard, WebGL2 and Canvas.');
-  } finally {await browser.close();server.close();}
+  } finally {await managed.close();}
 }
 run().catch(e=>{console.error(e);server.close();process.exitCode=1;});
