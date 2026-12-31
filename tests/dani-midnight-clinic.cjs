@@ -5,6 +5,7 @@ const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { launchManagedPlaywright } = require('./helpers/managed-playwright.cjs');
 const root = path.resolve(__dirname, '..');
 const server = http.createServer(async (req, res) => {
   const file = new URL(req.url, 'http://localhost').pathname.replace(/^\/junkdrawer\//, '');
@@ -19,7 +20,13 @@ async function run() {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = 'http://127.0.0.1:' + server.address().port + '/junkdrawer/';
   const url = base + 'dani-the-pimple-popper.html';
-  const browser = await chromium.launch({channel: 'chrome', args: ['--enable-unsafe-swiftshader']});
+  const managed = await launchManagedPlaywright(chromium, {
+    launchOptions: {channel: 'chrome', args: ['--enable-unsafe-swiftshader']},
+    tag: 'dani-midnight-clinic',
+    timeoutSeconds: 300,
+  });
+  managed.trackServer(server);
+  const browser = managed.browser;
   const errors = [], clinicRequests = [];
   try {
     const context = await browser.newContext({viewport: {width: 1180, height: 880}});
@@ -523,6 +530,6 @@ async function run() {
     assert.deepEqual(errors, [], 'no console or page errors');
     console.log('Passed midnight manifest and lazy loading, ten patient classes, eight materials, four instruments, sixteen encounters and four bosses, all supernatural reservoir primitives, achievements, records, The Ratfather referral, endless variants, zen restrictions, checkpoints, save compatibility, offline cache, legacy URL, WebGL2 and Canvas.');
     console.log('Frame timing (software renderer, DPR 3): base idle median ' + idle.median.toFixed(1) + ' ms / p95 ' + idle.p95.toFixed(1) + ' ms · clinic scan median ' + scanning.median.toFixed(1) + ' ms / p95 ' + scanning.p95.toFixed(1) + ' ms.');
-  } finally { await browser.close(); server.close(); }
+  } finally { await managed.close(); }
 }
 run().catch(error => { console.error(error); server.close(); process.exitCode = 1; });

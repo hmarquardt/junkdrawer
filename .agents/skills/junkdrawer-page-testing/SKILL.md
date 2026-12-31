@@ -10,23 +10,32 @@ These are static single-file apps, so no dev server is needed: load them via `fi
 ## Quick smoke check (one-off script)
 
 ```js
-// /tmp/smoke.js
+// /tmp/smoke.js — run under: agent-procs run --timeout 120 -- node /tmp/smoke.js
+const path = require('node:path');
 const { chromium } = require('playwright');
+const { launchManagedPlaywright } = require(path.resolve(process.cwd(), 'tests/helpers/managed-playwright.cjs'));
 (async () => {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
-  const page = await browser.new_page?.() ?? await browser.newPage();
-  const errors = [];
-  page.on('pageerror', e => errors.push(e.message));
-  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.goto('file:///Users/hmarquardt/junkdrawer/<page>.html', { waitUntil: 'domcontentloaded' });
-  await page.waitForLoadState('networkidle');   // let CDN/deferred scripts settle
-  await page.screenshot({ path: '/tmp/page.png', fullPage: true });
-  console.log(errors.length ? `ERRORS:\n${errors.join('\n')}` : 'No console/page errors');
-  await browser.close();
-})();
+  const handle = await launchManagedPlaywright(chromium, {
+    launchOptions: { channel: 'chrome', headless: true },
+    tag: 'smoke',
+    timeoutSeconds: 120,
+  });
+  try {
+    const page = await handle.browser.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.goto(`file://${path.resolve(process.cwd(), '<page>.html')}`, { waitUntil: 'domcontentloaded' });
+    await page.waitForLoadState('networkidle');   // let CDN/deferred scripts settle
+    await page.screenshot({ path: '/tmp/page.png', fullPage: true });
+    console.log(errors.length ? `ERRORS:\n${errors.join('\n')}` : 'No console/page errors');
+  } finally {
+    await handle.close();
+  }
+})().catch(err => { console.error(err); process.exitCode = 1; });
 ```
 
-Run with `node /tmp/smoke.js` from a directory where `playwright` is resolvable (or `npm exec -- playwright ...`). If Chrome channel is unavailable, drop `{ channel: 'chrome' }` to use bundled Chromium.
+Always wrap Playwright smoke scripts in `try/finally` (or `launchManagedPlaywright`) and bound execution time so interrupted/failing runs cannot leave orphaned headless Chrome processes. Run with `agent-procs run --timeout 120 -- node /tmp/smoke.js` (or `node /tmp/smoke.js` from a directory where `playwright` is resolvable). If Chrome channel is unavailable, drop `channel: 'chrome'` to use bundled Chromium.
 
 ## Repo conventions for specs
 

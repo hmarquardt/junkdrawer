@@ -5,6 +5,7 @@ const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { launchManagedPlaywright } = require('./helpers/managed-playwright.cjs');
 const root = path.resolve(__dirname, '..');
 const server = http.createServer(async (req, res) => {
   const file = new URL(req.url, 'http://localhost').pathname.replace(/^\/junkdrawer\//, '');
@@ -18,7 +19,13 @@ const server = http.createServer(async (req, res) => {
 async function run() {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = 'http://127.0.0.1:' + server.address().port + '/junkdrawer/dani-the-pimple-popper.html';
-  const browser = await chromium.launch({channel: 'chrome', args: ['--enable-unsafe-swiftshader']});
+  const managed = await launchManagedPlaywright(chromium, {
+    launchOptions: {channel: 'chrome', args: ['--enable-unsafe-swiftshader']},
+    tag: 'dani-day-spa',
+    timeoutSeconds: 300,
+  });
+  managed.trackServer(server);
+  const browser = managed.browser;
   const errors = [], spaRequests = [];
   try {
     const context = await browser.newContext({viewport: {width: 1180, height: 900}});
@@ -329,6 +336,6 @@ async function run() {
     await mobileContext.close();
     assert.deepEqual(errors, [], 'no console or page errors');
     console.log('Passed lazy loading, deterministic appointments, integer ledger and duplicate prevention, pricing and cost catalogues, equipment and supply gates, seven facility tiers, staffing and delegation, satisfaction and reviews, day close and payroll idempotency, recovery assistance, business events, achievements, one complete interactive appointment with a single receipt, day advancement, session and receipt persistence, checkpoint recovery, offline dashboard, 360x640 layout, WebGL2 and Canvas.');
-  } finally { await browser.close(); server.close(); }
+  } finally { await managed.close(); }
 }
 run().catch(error => { console.error(error); server.close(); process.exitCode = 1; });

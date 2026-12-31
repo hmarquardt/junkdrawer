@@ -12,6 +12,7 @@
  * same pixels).
  */
 const { chromium } = require('playwright');
+const { launchManagedPlaywright } = require('../tests/helpers/managed-playwright.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -20,7 +21,13 @@ const OUT = path.join(ROOT, 'stank-o-meter-social.png');
 const READING = 78;
 
 (async function main() {
-  const browser = await chromium.launch({ channel: 'chrome' });
+  const managed = await launchManagedPlaywright(chromium, {
+    launchOptions: { channel: 'chrome' },
+    tag: 'stank-social',
+    timeoutSeconds: 120,
+  });
+  const browser = managed.browser;
+  try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
   await page.setContent('<!doctype html><html><body style="margin:0;background:#0a0b08"><canvas id="c" width="1200" height="630"></canvas></body></html>');
 
@@ -200,7 +207,9 @@ const READING = 78;
   }, READING);
 
   fs.writeFileSync(OUT, Buffer.from(dataUrl.split(',')[1], 'base64'));
-  await browser.close();
   const kb = Math.round(fs.statSync(OUT).size / 1024);
   console.log('wrote ' + path.relative(ROOT, OUT) + ' (' + kb + ' KB, 1200x630)');
-})();
+  } finally {
+    await managed.close();
+  }
+})().catch((err) => { console.error(err); process.exitCode = 1; });

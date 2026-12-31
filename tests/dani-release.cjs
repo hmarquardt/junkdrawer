@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
 const {chromium} = require('playwright');
+const {launchManagedPlaywright} = require('./helpers/managed-playwright.cjs');
 
 const root = path.resolve(__dirname,'..');
 const previousRelease = '8a6432c09660209572932074af5a9874d1ed21d3';
@@ -73,9 +74,11 @@ async function main(){
     }catch{res.writeHead(404).end();}
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  let browser;
+  let managed, browser;
   try{
-    browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']});
+    managed=await launchManagedPlaywright(chromium,{launchOptions:{channel:'chrome',args:['--enable-unsafe-swiftshader']},tag:'dani-release',timeoutSeconds:300});
+    managed.trackServer(server);
+    browser=managed.browser;
     const ctx=await browser.newContext(), page=await ctx.newPage();
     const base='http://127.0.0.1:'+server.address().port+'/junkdrawer/';
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -147,6 +150,6 @@ async function main(){
     assert.doesNotMatch(JSON.stringify(content),/\bDanny\b/);
     assert.deepEqual(errors,[]);
     console.log('Passed original offline install, interrupted upgrade, canonical and legacy launches, PWA identity, both checkpoints, continued saves, branding and cross-app isolation.');
-  }finally{await browser?.close();server.close();}
+  }finally{if(managed){await managed.close();}else{server.close();}}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});
