@@ -1,0 +1,101 @@
+name: January 2027 artifact validation
+on:
+  push:
+    branches: ['validation/january-2027-55plus']
+permissions:
+  contents: read
+jobs:
+  browser-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install playwright pillow
+          python -m playwright install --with-deps chromium
+      - name: Validate exact approved artifact
+        run: |
+          git diff --exit-code a48e4164b41186d18d8288f8bd582a37cd715dee -- january-55-plus-post-plan.html junk-drawer.json assets/january-2027/social.png tools/generate-january-2027-card.py
+          bash .agents/skills/junkdrawer-compliance-audit/scripts/audit.sh january-55-plus-post-plan.html
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          from playwright.sync_api import sync_playwright
+          import json, threading
+          from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+          html = Path('january-55-plus-post-plan.html').read_text()
+          assert Image.open('assets/january-2027/social.png').size == (1200, 630)
+          assert json.loads(Path('junk-drawer.json').read_text())['pages']['january-55-plus-post-plan.html']['version']=='2026.12.31.1'
+          server = ThreadingHTTPServer(('127.0.0.1',0), SimpleHTTPRequestHandler)
+          threading.Thread(target=server.serve_forever,daemon=True).start()
+          url = f'http://127.0.0.1:{server.server_port}/january-55-plus-post-plan.html'
+          with sync_playwright() as w:
+            b=w.chromium.launch()
+            context=b.new_context(permissions=['clipboard-read','clipboard-write'],viewport={'width':1440,'height':900})
+            page=context.new_page()
+            errors=[]
+            page.on('pageerror', lambda error:errors.append(str(error)))
+            page.on('console', lambda msg:errors.append(msg.text) if msg.type=='error' else None)
+            external=[]
+            page.on('request', lambda req:external.append(req.url) if '127.0.0.1' not in req.url else None)
+            page.goto(url)
+            assert page.locator('h1').count()==1
+            assert page.locator('article.post').count()==31
+            assert page.locator('a.cell').count()==31
+            assert page.locator('article.ai').count()==4
+            assert page.locator('article.open').count()==5
+            assert page.locator('#day-3 h3').inner_text()=='Selfie Sunday'
+            assert [page.locator(f'#day-{d} .day span').inner_text() for d in [7,14,21,28]]==['Thu']*4
+            page.get_by_role('button',name='AI challenges',exact=True).click()
+            assert page.locator('article.post:visible').count()==4
+            page.locator('a.cell[href="#day-3"]').click()
+            page.wait_for_function("document.activeElement.id==='day-3'")
+            assert page.locator('article.post:visible').count()==31
+            page.locator('#day-3 .copybtn').click()
+            page.wait_for_function("document.querySelector('#day-3 .copybtn').textContent==='Copied!'")
+            assert 'SELFIE SUNDAY' in page.evaluate('navigator.clipboard.readText()')
+            # Ensure filter-hidden posts are included in print output.
+            page.get_by_role('button',name='AI challenges',exact=True).click()
+            page.emulate_media(media='print')
+            assert page.locator('article.post:visible').count()==31
+            page.emulate_media(media='screen')
+            for width in [320,390,768,1024,1440]:
+              page.set_viewport_size({'width':width,'height':900})
+              assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'), f'overflow at {width}'
+              for selector in ['.toolbar .btn','.copybtn','.anchor a']:
+                for item in page.locator(selector).all():
+                  if item.is_visible():
+                    assert item.bounding_box()['height']>=44,(width,selector)
+            assert not external, external
+            assert not errors, errors
+            context.close()
+            # Simulate production origin and use local interception to avoid sending real analytics.
+            production='https://hmarquardt.github.io/junkdrawer/january-55-plus-post-plan.html'
+            for privacy in ['none','dnt','gpc']:
+              ctx=b.new_context()
+              if privacy=='dnt':
+                ctx.add_init_script("Object.defineProperty(navigator,'doNotTrack',{get:()=> '1'})")
+              elif privacy=='gpc':
+                ctx.add_init_script("Object.defineProperty(navigator,'globalPrivacyControl',{get:()=> true})")
+              pg=ctx.new_page()
+              seen=[]
+              pg.route('https://hmarquardt.github.io/junkdrawer/january-55-plus-post-plan.html*',lambda route:route.fulfill(content_type='text/html',body=html))
+              def analytics(route):
+                seen.append(route.request.url)
+                route.fulfill(content_type='text/javascript',body='')
+              pg.route('https://analytics.aismallbizguru.com/script.js',analytics)
+              pg.goto(production+'?utm_source=test&utm_medium=social&utm_campaign=launch&utm_content=card&utm_term=demo')
+              assert pg.locator('link[rel=canonical]').get_attribute('href')==production
+              if privacy=='none':
+                assert len(seen)==1,seen
+                assert pg.locator('script[src="https://analytics.aismallbizguru.com/script.js"]').get_attribute('data-site')=='as_i5CfW5DyIwS3Zd0prGvRkF'
+              else:
+                assert not seen,(privacy,seen)
+              ctx.close()
+            b.close()
+          server.shutdown()
+          print('PASS: all 31 dates, challenge schedule, links, filters, clipboard, print, 5 responsive widths, zero page/console errors, privacy and analytics guard, canonical URL, PNG dimensions.')
+          PY
