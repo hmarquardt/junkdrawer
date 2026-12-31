@@ -1,4 +1,4 @@
-// Thin loader for the shared `agent-procs` Playwright adapter (v0.2.0rc2 compatible).
+// Thin loader for the shared `agent-procs` Playwright adapter (v0.2.0 compatible).
 // Falls back cleanly to explicit degraded local cleanup when `agent-procs` is absent.
 // Never silently represents a timed-out browser.close() as confirmed termination,
 // never deletes a profile that may still be in use, and never uses broad process matching.
@@ -62,6 +62,14 @@ async function fallbackLaunch(browserType, opts = {}) {
   }
 
   const servers = new Set();
+  let effectiveProfileDir = userDataDir || null;
+  let ownsProfile = false;
+  if (persistent && !effectiveProfileDir) {
+    const tmpRoot = fs.realpathSync(os.tmpdir());
+    effectiveProfileDir = fs.mkdtempSync(path.join(tmpRoot, 'jd-mp-prof-'));
+    fs.chmodSync(effectiveProfileDir, 0o700);
+    ownsProfile = true;
+  }
   let browserOrContext;
   let cleanupPromise = null;
   let cancelled = false;
@@ -104,10 +112,27 @@ async function fallbackLaunch(browserType, opts = {}) {
         }
       }
 
-      // Never delete a caller/persistent profile when termination is unconfirmed.
-      const profileRemoved = false;
-      if (userDataDir && !browserTerminationConfirmed) {
-        unresolvedReasons.push('profile_preserved_termination_unconfirmed');
+      // Never delete a caller-supplied profile or any profile when termination is unconfirmed.
+      let profileRemoved = false;
+      if (effectiveProfileDir) {
+        if (!browserTerminationConfirmed) {
+          unresolvedReasons.push('profile_preserved_termination_unconfirmed');
+        } else if (ownsProfile) {
+          try {
+            const tmpRoot = fs.realpathSync(os.tmpdir());
+            const parentReal = fs.realpathSync(path.dirname(effectiveProfileDir));
+            const st = fs.lstatSync(effectiveProfileDir);
+            if (
+              parentReal === tmpRoot
+              && st.isDirectory()
+              && !st.isSymbolicLink()
+              && path.basename(effectiveProfileDir).startsWith('jd-mp-prof-')
+            ) {
+              fs.rmSync(effectiveProfileDir, { recursive: true, force: true });
+              profileRemoved = !fs.existsSync(effectiveProfileDir);
+            }
+          } catch {}
+        }
       }
 
       const cleanupState = unresolvedReasons.length > 0 ? 'unresolved' : 'best_effort';
@@ -115,7 +140,7 @@ async function fallbackLaunch(browserType, opts = {}) {
       if (!ok) {
         process.stderr.write(
           `[managed-playwright:${tag}] UNRESOLVED cleanup (${unresolvedReasons.join(', ')})`
-          + (userDataDir ? `; preserved profile ${userDataDir}` : '')
+          + (effectiveProfileDir ? `; preserved profile ${effectiveProfileDir}` : '')
           + '\n'
         );
       }
@@ -129,7 +154,7 @@ async function fallbackLaunch(browserType, opts = {}) {
         browserTerminationConfirmed,
         serversClosed,
         profileRemoved,
-        profileDir: userDataDir || null,
+        profileDir: effectiveProfileDir,
         unresolvedReasons,
       };
     })();
@@ -161,7 +186,7 @@ async function fallbackLaunch(browserType, opts = {}) {
 
   try {
     if (persistent) {
-      browserOrContext = await browserType.launchPersistentContext(userDataDir, launchOptions);
+      browserOrContext = await browserType.launchPersistentContext(effectiveProfileDir, launchOptions);
     } else {
       browserOrContext = await browserType.launch(launchOptions);
     }
@@ -182,7 +207,7 @@ async function fallbackLaunch(browserType, opts = {}) {
     target: browserOrContext,
     mode: 'degraded',
     supervision,
-    profileDir: userDataDir || null,
+    profileDir: effectiveProfileDir,
     supervisorPid: null,
     trackServer(s) { if (s) servers.add(s); return s; },
     close: () => cleanup('explicit_close'),

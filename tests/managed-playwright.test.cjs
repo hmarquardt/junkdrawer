@@ -175,3 +175,59 @@ test('delegates to AGENT_PROCS_ADAPTER_DIR when configured', async () => {
     fs.rmSync(adapterDir, { recursive: true, force: true });
   }
 });
+
+test('fallback mode auto-creates temp profile when persistent has no userDataDir and cleans up only when confirmed', async () => {
+  const emptyHome = fs.mkdtempSync(path.join(os.tmpdir(), 'jd-mp-autoprof-'));
+  let hangProfDir = null;
+  let child = null;
+  try {
+    await withIsolatedEnv({
+      HOME: emptyHome,
+      AGENT_PROCS_ADAPTER_DIR: '/nonexistent/adapters',
+      AGENT_PROCS_HOME: '/nonexistent/agent-procs',
+    }, async ({ launchManagedPlaywright }) => {
+      // (a) Clean close removes auto-created owned temp profile.
+      const hClean = await launchManagedPlaywright(
+        {
+          launchPersistentContext: async (dir) => {
+            assert.equal(typeof dir, 'string');
+            assert.equal(fs.existsSync(dir), true);
+            return { close: async () => {} };
+          },
+        },
+        { persistent: true, timeoutSeconds: 15, warnOnDegraded: false }
+      );
+      assert.equal(hClean.mode, 'degraded');
+      assert.ok(hClean.profileDir);
+      const rClean = await hClean.close();
+      assert.equal(rClean.ok, true);
+      assert.equal(rClean.cleanupState, 'best_effort');
+      assert.equal(rClean.profileRemoved, true);
+      assert.equal(fs.existsSync(hClean.profileDir), false);
+
+      // (b) Hanging close preserves auto-created owned temp profile and reports unresolved.
+      const hHang = await launchManagedPlaywright(
+        {
+          launchPersistentContext: async (dir) => {
+            hangProfDir = dir;
+            child = spawn(process.execPath, ['-e', 'setInterval(()=>{}, 1000)'], { stdio: 'ignore' });
+            return { close: () => new Promise(() => {}) };
+          },
+        },
+        { persistent: true, closeTimeoutMs: 250, timeoutSeconds: 15, warnOnDegraded: false }
+      );
+      const rHang = await hHang.close();
+      assert.equal(rHang.ok, false);
+      assert.equal(rHang.cleanupState, 'unresolved');
+      assert.equal(rHang.browserTerminationConfirmed, false);
+      assert.equal(rHang.profileRemoved, false);
+      assert.equal(fs.existsSync(hangProfDir), true);
+    });
+  } finally {
+    if (child && child.pid) {
+      try { child.kill('SIGKILL'); } catch {}
+    }
+    if (hangProfDir) fs.rmSync(hangProfDir, { recursive: true, force: true });
+    fs.rmSync(emptyHome, { recursive: true, force: true });
+  }
+});
